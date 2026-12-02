@@ -7,6 +7,16 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
 ## Unreleased / TODO
 - correlation algorithm (convolution of IFFT with in channel frequency response)
 
+## v0.5.1 @avrbanac
+
+### Fixed
+- `junit-jupiter-engine` had no test scope and leaked onto the compile / runtime classpath of lib and app (4 JUnit artifacts in the
+  app); now `<scope>test</scope>`
+- surefire was not pinned: Maven < 3.9 defaults to surefire 2.12.x, which silently skips JUnit 5 tests; pinned to 3.5.4 in the root
+  `pluginManagement`
+- Javadoc lint (JDK 17 doclint): `<h3>` headings in `DefaultCoefficient` / `DefaultPreEqData` class Javadoc failed the javadoc run
+  (now `<h2>`); documented all public constants, enum values, constructors and getters that had no comment (35 warnings -> 0)
+
 ## v0.5.0 @avrbanac - TDR / echo delay rework
 
 Behaviour change: TDR distances and signature delays differ from v0.4.x. The new method was validated against ground-truth

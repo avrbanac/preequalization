@@ -60,6 +60,12 @@ public class PreEqAnalysis {
      */
     private double[] fftICFRMag = null;
 
+    /**
+     * Creates analysis for the parsed pre-eq data. Only the FFT size is determined here; all results are calculated on demand.
+     * @param preEqData {@link PreEqData} parsed pre-eq data with key metrics
+     * @throws hr.avrbanac.docsis.lib.PreEqException {@link hr.avrbanac.docsis.lib.PreEqException#FFT_TAP_COUNT_ERROR} if no valid FFT
+     * size exists for the tap structure
+     */
     public PreEqAnalysis(final PreEqData preEqData) {
         this.preEqData = preEqData;
         long start = System.nanoTime();

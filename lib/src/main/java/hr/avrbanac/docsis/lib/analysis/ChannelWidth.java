@@ -27,7 +27,13 @@ public enum ChannelWidth {
             3.125f
     );
 
+    /**
+     * Velocity of propagation (velocity factor) of hardline coax, as a fraction of the speed of light (CM-GL-PNMP-V03 I.12).
+     */
     public static final float VELOCITY_OF_PROPAGATION = 0.87f;
+    /**
+     * Speed of light in vacuum in m/s.
+     */
     public static final float SPEED_OF_LIGHT = 299792458.0f;
 
     private final String label;

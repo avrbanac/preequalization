@@ -14,9 +14,9 @@ import java.util.List;
  * </p>
  * <hr>
  *
- * <h3>
+ * <h2>
  * PRE-EQ EXPLANATION (short version):
- * </h3>
+ * </h2>
  *
  * <p>
  * Each tap is coupled with delay element (for DOCSIS 2.0 and 3.0 - symbol period T; and for DOCSIS 1.1 it was T/2 and T/4).
@@ -44,9 +44,9 @@ import java.util.List;
  * Historically, DOCSIS 1.0 and 1.1 had some problems with pre-eq but that is beyond the scope of this project.
  * </p>
  * <hr>
- * <h3>
+ * <h2>
  * LIMITATION:
- * </h3>
+ * </h2>
  *
  * <p>
  * The maximum delay compensation that can be achieved using pre-eq is equal to the delay between adaptive equalizer's main tap and last
@@ -83,9 +83,9 @@ import java.util.List;
  * lower than table values.
  * </p>
  * <hr>
- * <h3>
+ * <h2>
  * SOURCE OF INFORMATION:
- * </h3>
+ * </h2>
  *
  * <ul>
  *     <li>DOCS-IF-MIB (RFC4546)</li>
@@ -131,6 +131,9 @@ import java.util.List;
  * </table>
  */
 public class DefaultPreEqData implements PreEqData {
+    /**
+     * Length of a normalized (no separators) 24-tap pre-eq string in hex characters: 4 header bytes + 24 * 4 coefficient bytes.
+     */
     public static final int INPUT_STRING_LENGTH = 200;
     /**
      * Mask applied to the upper byte of each real / imaginary value: selects its leading (fourth) nibble.

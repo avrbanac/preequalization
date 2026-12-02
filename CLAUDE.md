@@ -20,8 +20,8 @@ cd app && mvn clean javafx:run    # run the JavaFX test app (lib must be install
 ```
 
 - The app needs the JavaFX runtime. Use `javafx:run`; launching `PreEqualizationApplication` directly from the IDE fails unless the JavaFX SDK modules are passed as VM options (see `app/README.md`).
-- No surefire version is pinned. JUnit 5 tests run only with Maven 3.9+ defaults. With older Maven (surefire 2.12.x), the tests are silently skipped.
-- `junit-jupiter-engine` is declared without `<scope>test</scope>` in `lib/pom.xml`, so it leaks onto the compile classpath of `lib` and `app`.
+- Surefire is pinned to 3.5.4 in the root `pluginManagement` (older Maven defaults to surefire 2.12.x, which silently skips JUnit 5 tests). JUnit is test-scoped.
+- Javadoc lint is clean for both modules: `mvn -pl lib javadoc:javadoc -Ddoclint=all` must report no warnings or errors. Class-level Javadoc headings start at `<h2>` (JDK 17 doclint rejects `<h3>`).
 
 ## Versioning & changelog
 
@@ -77,7 +77,7 @@ Energy values are `long`: MTE, MTNA, MTNE, preMTE, postMTE, TTE. Ratio values ar
 - The `PreEqException` constants are **shared singleton instances** with a fixed stack trace. Don't rely on their stack traces. Add new error types as an `ErrorClass` entry plus a static constant.
 - **Echo delay / TDR** (v0.5.0): delays are in symbol periods T inside `EchoEstimate`; distance = delay × c × 0.87 / symRate / 2 (round trip, PNMP 6.6.2). Echoes estimated below 0.9 T are `resolved = false` with a nominal 1 T delay; show them as an upper bound. Measured accuracy of `BAND_LIMITED` (ground-truth tests): ≤ 0.12 T for 0.9–1.5 T, ≤ 0.08 T beyond. Never interpolate unevenly spaced points with `parabolicPeak` (that was the pre-0.5.0 TDR bug).
 - `Signature` delay comes from `getEchoEstimate(0, false)`; the micro-reflection level comes from the ICFR peak-to-peak ripple.
-- The code style keeps `final` on all parameters and locals where possible. Constructor parameters go one per line. Every public method and class gets full Javadoc; use `{@inheritDoc}` on impls. A javadoc-lint clean state was reached in v0.3.5, so keep it clean.
+- The code style keeps `final` on all parameters and locals where possible. Constructor parameters go one per line. Every public method and class gets full Javadoc; use `{@inheritDoc}` on impls. Javadoc lint is clean again since v0.5.1 (see Build & run); keep it that way.
 - Line width is about 140 characters.
 - The logging API is SLF4J, backed by log4j2 (`log4j2.xml` in main, `log4j2-test.xml` with a bare `%msg%n` pattern for tests).
 
@@ -86,7 +86,9 @@ Energy values are `long`: MTE, MTNA, MTNE, preMTE, postMTE, TTE. Ratio values ar
 All lib tests live in `PreEqDataTest` and are **data-driven from `TestBook`**. `TestBook` is a static registry of:
 - `TestPreEqStructure` (built with a Builder): input string, expected header, long metrics, dB metrics rounded to 3 decimals, TDR rounded to 2, the full 32-point ICFR array rounded to 4, and the signature (MR rounded to 3, severity name, delay),
 - `TestCoefficientStructure`: raw bytes → expected real/imag,
-- `TestParabolicInterpolation`: three points → expected x (tests V1 only; TDR tests use V2).
+- `TestParabolicInterpolation`: three evenly spaced points → expected x of `MathUtility.parabolicPeak` (CableLabs example 9.8125).
+- `TestPreEqDecoding`, `TestPreEqError`: 3/4-nibble decoding cases and invalid strings → expected `ErrorClass`.
+- `TestEcho`: ground-truth echoes for `EchoChannelGenerator` (MR level / severity, echo delay, sub-symbol echoes).
 
 To add coverage, add a new entry to `TestBook` instead of writing a new test method.
 
