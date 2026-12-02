@@ -2,6 +2,10 @@ package hr.avrbanac.docsis.lib.struct;
 
 /**
  * This interface defines pre-eq metrics to allow for better organisation of the pre-eq structure.
+ * <p>
+ * The dB ratio metrics are always finite: a ratio with zero energy on one side (e.g. no pre-main tap energy) is limited to
+ * &plusmn;{@link DefaultPreEqData#RATIO_DB_LIMIT} dB in the default implementation, and a ratio with zero energy on both sides is 0 dB.
+ * </p>
  */
 public interface PreEqMetrics {
     /**

@@ -143,6 +143,10 @@ public class DefaultPreEqData implements PreEqData {
     private static final int COEFFICIENT_PER_SYMBOL = 1;
     private static final int REVERSE_TAP_COUNT = 0;
     private static final double BORDER_DIFF_PERC = 0.0005d;
+    /**
+     * Limit (dB) for the energy-ratio metrics, same magnitude as the tap energy ratio boundary of {@link DefaultCoefficient} (-100 dB).
+     */
+    public static final double RATIO_DB_LIMIT = 100d;
 
     /**
      * Normalized pre-eq input string.
@@ -233,13 +237,13 @@ public class DefaultPreEqData implements PreEqData {
             }
 
             lTTE = lPreMTE + lMTE + lPostMTE;
-            dMTC = 10 * Math.log10(1d * lTTE / lMTE);
-            dMTR = 10 * Math.log10(1d * lMTE / (lPreMTE + lPostMTE));
-            dNMTER = 10 * Math.log10(1d * (lPreMTE + lPostMTE) / lTTE);
-            dPreMTTER = 10 * Math.log10(1d * lPreMTE / lTTE);
-            dPostMTTER = 10 * Math.log10(1d * lPostMTE / lTTE);
-            dPPESR = 10 * Math.log10(1d * lPreMTE / lPostMTE);
-            dPPTSR = 10 * Math.log10(1d * coefficients.get(mainTapIndex - 2).getEnergy() / coefficients.get(mainTapIndex).getEnergy());
+            dMTC = energyRatioDb(lTTE, lMTE);
+            dMTR = energyRatioDb(lMTE, lPreMTE + lPostMTE);
+            dNMTER = energyRatioDb(lPreMTE + lPostMTE, lTTE);
+            dPreMTTER = energyRatioDb(lPreMTE, lTTE);
+            dPostMTTER = energyRatioDb(lPostMTE, lTTE);
+            dPPESR = energyRatioDb(lPreMTE, lPostMTE);
+            dPPTSR = energyRatioDb(coefficients.get(mainTapIndex - 2).getEnergy(), coefficients.get(mainTapIndex).getEnergy());
 
             lMTNA = calculateMTNA(lTTE);
             lMTNE = lMTNA * lMTNA;
@@ -251,6 +255,26 @@ public class DefaultPreEqData implements PreEqData {
         }
 
         this.elapsedTime = System.nanoTime() - start;
+    }
+
+    /**
+     * Energy ratio in dB, 10 * log10(numerator / denominator), limited to [-{@link #RATIO_DB_LIMIT}, +{@link #RATIO_DB_LIMIT}]. A zero
+     * numerator or denominator (e.g. no pre-main tap energy for PPESR / PreMTTER, or an empty tap next to the main tap for PPTSR) would
+     * otherwise produce an infinite value. If both energies are zero the ratio is undefined and 0 dB (symmetric) is returned.
+     * @param numerator long energy in the numerator
+     * @param denominator long energy in the denominator
+     * @return double ratio in dB, never infinite or NaN
+     */
+    private static double energyRatioDb(
+            final long numerator,
+            final long denominator) {
+
+        if (numerator == 0L && denominator == 0L) {
+            return 0d;
+        }
+
+        double ratioDb = 10 * Math.log10(1d * numerator / denominator);
+        return Math.max(-RATIO_DB_LIMIT, Math.min(RATIO_DB_LIMIT, ratioDb));
     }
 
     private long calculateEnergyForTaps(

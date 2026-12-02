@@ -21,6 +21,11 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   FFT (CM-GL-PNMP-V03 6.5.2); ground-truth error is within 0.32 dB for 0.9-15 T (worst case next to the main tap), within ~0.1 dB for
   longer echoes. Real test strings: -19.339 -> -19.205 dBc, -10.82 -> -10.745 dBc (same severities)
 
+- dB ratio metrics could be infinite or NaN: no pre-main tap energy gave PPESR / PreMTTER / PPTSR = -Infinity, an empty tap right
+  after the main tap gave PPTSR = +Infinity, both neighbours empty gave NaN. Ratios are now limited to +-100 dB (same magnitude as
+  the tap energy ratio boundary); a ratio with zero energy on both sides is 0 dB. New public constant
+  `DefaultPreEqData.RATIO_DB_LIMIT`
+
 ### Changed
 - error code of `STRING_NOT_BYTE_REPRESENTATION` changed from 2000 to **1001**: it duplicated `COEFFICIENT_MISMATCH_BYTE_SIZE`
   (2000), so callers could not tell the two apart by `getErrorCode()`. Codes now group as 1xxx string input, 2xxx coefficient,
@@ -32,6 +37,7 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
 
 ### Tested
 - `testErrorCodesUnique`: every `ErrorClass` must have its own error code
+- `testRatioLimits` (`TestRatioLimit` in `TestBook`): dB ratio metrics stay finite for zero-energy edge cases
 - micro-reflection ground-truth test now also covers long echoes (7.5-15 T) and uses a 0.35 dB tolerance (was 0.5 dB, short echoes
   only); fails with the old 32-point signature
 

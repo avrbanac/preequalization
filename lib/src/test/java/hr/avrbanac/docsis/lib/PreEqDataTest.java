@@ -72,6 +72,30 @@ class PreEqDataTest {
     }
 
     /**
+     * dB ratio metrics must never be infinite or NaN: zero energy on one side is limited to +-100 dB, on both sides it is 0 dB.
+     */
+    @Test
+    void testRatioLimits() {
+        TestBook.getRatioLimits().forEach(testLimit -> {
+            PreEqData ped = new DefaultPreEqData(testLimit.getPreEqString());
+            String msg = testLimit.getDescription();
+            for (double value : new double[]{ped.getMTC(), ped.getMTR(), ped.getNMTER(), ped.getPreMTTER(), ped.getPostMTTER(),
+                    ped.getPPESR(), ped.getPPTSR()}) {
+                Assertions.assertTrue(Double.isFinite(value), msg + ": " + value);
+            }
+            if (testLimit.getExpectedPPESR() != null) {
+                Assertions.assertEquals(testLimit.getExpectedPPESR(), ped.getPPESR(), 1e-9, msg + " PPESR");
+            }
+            if (testLimit.getExpectedPreMTTER() != null) {
+                Assertions.assertEquals(testLimit.getExpectedPreMTTER(), ped.getPreMTTER(), 1e-9, msg + " PreMTTER");
+            }
+            if (testLimit.getExpectedPPTSR() != null) {
+                Assertions.assertEquals(testLimit.getExpectedPPTSR(), ped.getPPTSR(), 1e-9, msg + " PPTSR");
+            }
+        });
+    }
+
+    /**
      * Every {@link PreEqException.ErrorClass} must have its own error code, so callers can tell errors apart by code.
      */
     @Test

@@ -19,6 +19,7 @@ public class TestBook {
     private static final List<TestEcho> echoes = new ArrayList<>();
     private static final List<TestEcho> longEchoes = new ArrayList<>();
     private static final List<TestEcho> subSymbolEchoes = new ArrayList<>();
+    private static final List<TestRatioLimit> ratioLimits = new ArrayList<>();
 
     static {
         //****************************
@@ -152,6 +153,17 @@ public class TestBook {
                 longEchoes.add(new TestEcho(delay, -30d, phase, null));
             }
         }
+        //*********************************************************************************************************************
+        // ALL dB RATIO EDGE CASES (zero energy on one or both sides; values limited to +-100 dB, 0 dB if both sides are zero):
+        // synthetic strings, main tap 8 = 0x07ff, other taps as listed (0x0010 = 16, 0x0020 = 32 real part)
+        //*********************************************************************************************************************
+        ratioLimits.add(new TestRatioLimit("no pre-main energy",
+                synthetic(new int[]{8, 9, 11}, new String[]{"07ff0000", "00200000", "00100000"}), -100d, -100d, -100d));
+        ratioLimits.add(new TestRatioLimit("tap 9 empty, pre and post energy equal",
+                synthetic(new int[]{7, 8, 11}, new String[]{"00100000", "07ff0000", "00100000"}), 0d, null, 100d));
+        ratioLimits.add(new TestRatioLimit("taps 7 and 9 empty",
+                synthetic(new int[]{5, 8, 11}, new String[]{"00100000", "07ff0000", "00100000"}), 0d, null, 0d));
+
         // echoes too close to the main tap to be located from T-spaced taps (must be reported as not resolved)
         double[] subSymbolDelays = {0.3d, 0.5d};
         for (double delay : subSymbolDelays) {
@@ -208,6 +220,36 @@ public class TestBook {
      */
     public static List<TestEcho> getEchoes() {
         return echoes;
+    }
+
+    /**
+     * Returns statically defined dB ratio metric edge cases.
+     * @return {@link List} of {@link TestRatioLimit} data
+     */
+    public static List<TestRatioLimit> getRatioLimits() {
+        return ratioLimits;
+    }
+
+    /**
+     * Builds a synthetic 24-tap pre-eq string (main tap 8) with the given taps set and all other taps zero.
+     * @param tapIndices int array of tap indices (not array indices)
+     * @param tapValues {@link String} array of 8 hex chars per tap (real, imaginary)
+     * @return {@link String} 200 hex chars pre-eq string
+     */
+    private static String synthetic(
+            final int[] tapIndices,
+            final String[] tapValues) {
+
+        StringBuilder sb = new StringBuilder("08011800");
+        for (int tap = 1; tap <= 24; tap++) {
+            String value = "00000000";
+            for (int i = 0; i < tapIndices.length; i++) {
+                if (tapIndices[i] == tap) value = tapValues[i];
+            }
+            sb.append(value);
+        }
+
+        return sb.toString();
     }
 
     /**
