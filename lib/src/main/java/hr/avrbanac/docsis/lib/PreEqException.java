@@ -81,7 +81,7 @@ public class PreEqException extends RuntimeException {
         /**
          * Pre-eq error occurred while trying to convert string representation of the byte array into real byte array.
          */
-        STRING_NOT_BYTE_REPRESENTATION(2000,
+        STRING_NOT_BYTE_REPRESENTATION(1001,
                 "Given string contains characters not part of byte array representation (0-9,a-f)"),
 
         /**

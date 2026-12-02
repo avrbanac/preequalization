@@ -21,11 +21,17 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   FFT (CM-GL-PNMP-V03 6.5.2); ground-truth error is within 0.32 dB for 0.9-15 T (worst case next to the main tap), within ~0.1 dB for
   longer echoes. Real test strings: -19.339 -> -19.205 dBc, -10.82 -> -10.745 dBc (same severities)
 
+### Changed
+- error code of `STRING_NOT_BYTE_REPRESENTATION` changed from 2000 to **1001**: it duplicated `COEFFICIENT_MISMATCH_BYTE_SIZE`
+  (2000), so callers could not tell the two apart by `getErrorCode()`. Codes now group as 1xxx string input, 2xxx coefficient,
+  3xxx header / analysis. Callers that compared against 2000 for non-hex input must use 1001
+
 ### Added
 - `PreEqAnalysis.getInChannelFrequencyResponseMagnitude(int points)`: ICFR magnitude from a zero-padded FFT of the given size (the
   32-point response used by the app chart is unchanged)
 
 ### Tested
+- `testErrorCodesUnique`: every `ErrorClass` must have its own error code
 - micro-reflection ground-truth test now also covers long echoes (7.5-15 T) and uses a 0.35 dB tolerance (was 0.5 dB, short echoes
   only); fails with the old 32-point signature
 

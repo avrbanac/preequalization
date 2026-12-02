@@ -17,7 +17,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Main test class for pre-eq lib. This classes method will use {@link TestBook} with wrapped data to iterate it and run tests with all
@@ -67,6 +69,18 @@ class PreEqDataTest {
                         testEcho.toString());
             }
         });
+    }
+
+    /**
+     * Every {@link PreEqException.ErrorClass} must have its own error code, so callers can tell errors apart by code.
+     */
+    @Test
+    void testErrorCodesUnique() {
+        Set<Integer> codes = new HashSet<>();
+        for (PreEqException.ErrorClass errorClass : PreEqException.ErrorClass.values()) {
+            Assertions.assertTrue(codes.add(errorClass.getErrorCode()),
+                    "duplicate error code " + errorClass.getErrorCode() + " (" + errorClass + ")");
+        }
     }
 
     /**
