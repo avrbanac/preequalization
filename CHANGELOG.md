@@ -26,6 +26,11 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   the tap energy ratio boundary); a ratio with zero energy on both sides is 0 dB. New public constant
   `DefaultPreEqData.RATIO_DB_LIMIT`
 
+- app: strings that passed the hex / length pre-check but were rejected by the library (e.g. main tap 1, reverse taps, no post-main
+  energy) threw an unhandled `PreEqException`; the window kept showing the previous string's results. Now all results are computed
+  before the UI is updated, and on error the table, metrics and charts are cleared and the library's message is shown in red. The
+  separate pre-check is gone (the library validates hex and length itself), so the input is no longer erased on a typo
+
 ### Changed
 - error code of `STRING_NOT_BYTE_REPRESENTATION` changed from 2000 to **1001**: it duplicated `COEFFICIENT_MISMATCH_BYTE_SIZE`
   (2000), so callers could not tell the two apart by `getErrorCode()`. Codes now group as 1xxx string input, 2xxx coefficient,

@@ -1,5 +1,6 @@
 package hr.avrbanac.docsis.app;
 
+import hr.avrbanac.docsis.lib.PreEqException;
 import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
 import hr.avrbanac.docsis.lib.analysis.EchoEstimate;
 import hr.avrbanac.docsis.lib.analysis.PreEqAnalysis;
@@ -7,7 +8,6 @@ import hr.avrbanac.docsis.lib.analysis.Signature;
 import hr.avrbanac.docsis.lib.struct.Coefficient;
 import hr.avrbanac.docsis.lib.struct.DefaultPreEqData;
 import hr.avrbanac.docsis.lib.struct.PreEqData;
-import hr.avrbanac.docsis.lib.util.ParsingUtility;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -57,20 +57,47 @@ public class PreEqualizationController {
     public void onCalculateClick() {
         String inputString = preEqStringInput.getText();
         channelWidth = ChannelWidth.valueOf(channelWidthGroup.getSelectedToggle().getUserData().toString());
-        if (ParsingUtility.isPreEqStringValid(inputString, DefaultPreEqData.INPUT_STRING_LENGTH)) {
-            PreEqData preEqData = new DefaultPreEqData(inputString);
+
+        // everything is calculated before the UI is touched, so a failure can never leave results of a previous string on screen
+        PreEqData preEqData;
+        EchoEstimate echo;
+        double[] icfrMagnitude;
+        Signature preEqSignature;
+        try {
+            preEqData = new DefaultPreEqData(inputString);
             PreEqAnalysis preEqAnalysis = new PreEqAnalysis(preEqData);
-
-            coefficientTable.setItems(getTableCoefficients(preEqData));
-            addMetricsToVBoxes(preEqData, preEqAnalysis.getEchoEstimate(2, false));
-
-            tapsBarChart.setBarChartData(preEqData);
-            icfrLineChart.setICFRData(preEqAnalysis.getInChannelFrequencyResponseMagnitude(), channelWidth.getValue());
-
-            addMRSeverity(preEqAnalysis);
-        } else {
-            preEqStringInput.clear();
+            echo = preEqAnalysis.getEchoEstimate(2, false);
+            icfrMagnitude = preEqAnalysis.getInChannelFrequencyResponseMagnitude();
+            preEqSignature = preEqAnalysis.getSignature(channelWidth);
+        } catch (PreEqException e) {
+            showError(e.getMessage());
+            return;
         }
+
+        coefficientTable.setItems(getTableCoefficients(preEqData));
+        addMetricsToVBoxes(preEqData, echo);
+
+        tapsBarChart.setBarChartData(preEqData);
+        icfrLineChart.setICFRData(icfrMagnitude, channelWidth.getValue());
+
+        addMRSeverity(preEqSignature);
+    }
+
+    /**
+     * Clears all results (table, metrics, charts) and shows the error message in the signature label. The input field is kept, so the
+     * user can see and correct the string.
+     * @param message {@link String} error message to show
+     */
+    private void showError(final String message) {
+        coefficientTable.setItems(FXCollections.observableArrayList());
+        leftTextVBox.getChildren().clear();
+        rightTextVBox.getChildren().clear();
+        tapsBarChart.getData().clear();
+        icfrLineChart.getData().clear();
+
+        signature.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 12));
+        signature.setTextFill(Color.DARKRED);
+        signature.setText("Invalid pre-eq string: " + message);
     }
 
     /**
@@ -154,10 +181,9 @@ public class PreEqualizationController {
 
     /**
      * Helper method to deal with MR and severity label.
-     * @param preEqAnalysis {@link PreEqAnalysis} needed as severity data
+     * @param preEqSignature {@link Signature} calculated for the current string and channel width
      */
-    private void addMRSeverity(final PreEqAnalysis preEqAnalysis) {
-        Signature preEqSignature = preEqAnalysis.getSignature(channelWidth);
+    private void addMRSeverity(final Signature preEqSignature) {
         int severity = preEqSignature.getMicroReflectionSeverity().getLevel();
         signature.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 12));
         signature.setTextFill(calculateSeverityColor(severity));
