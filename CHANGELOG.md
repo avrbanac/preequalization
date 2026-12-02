@@ -16,6 +16,18 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   `pluginManagement`
 - Javadoc lint (JDK 17 doclint): `<h3>` headings in `DefaultCoefficient` / `DefaultPreEqData` class Javadoc failed the javadoc run
   (now `<h2>`); documented all public constants, enum values, constructors and getters that had no comment (35 warnings -> 0)
+- micro-reflection level read up to ~1.9 dB low (e.g. -21.9 dB for a -20 dB echo at 10.7 T, -21.0 dB at 6.4 T): the ICFR ripple was
+  sampled with only 32 FFT points, so the true peak / valley of the ripple were missed. `Signature` now uses a zero-padded 256-point
+  FFT (CM-GL-PNMP-V03 6.5.2); ground-truth error is within 0.32 dB for 0.9-15 T (worst case next to the main tap), within ~0.1 dB for
+  longer echoes. Real test strings: -19.339 -> -19.205 dBc, -10.82 -> -10.745 dBc (same severities)
+
+### Added
+- `PreEqAnalysis.getInChannelFrequencyResponseMagnitude(int points)`: ICFR magnitude from a zero-padded FFT of the given size (the
+  32-point response used by the app chart is unchanged)
+
+### Tested
+- micro-reflection ground-truth test now also covers long echoes (7.5-15 T) and uses a 0.35 dB tolerance (was 0.5 dB, short echoes
+  only); fails with the old 32-point signature
 
 ## v0.5.0 @avrbanac - TDR / echo delay rework
 

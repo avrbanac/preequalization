@@ -52,15 +52,20 @@ class PreEqDataTest {
 
     /**
      * Ground-truth test: micro-reflection level and severity calculated from a synthetic single-echo pre-eq string must match the echo
-     * level the string was generated from (within 0.5 dB).
+     * level the string was generated from (within 0.35 dB, 0.9 - 15 T). Severity is checked where the test book defines one.
      */
     @Test
     void testEchoMicroReflection() {
-        TestBook.getEchoes().forEach(testEcho -> {
+        List<TestEcho> allEchoes = new ArrayList<>(TestBook.getEchoes());
+        allEchoes.addAll(TestBook.getLongEchoes());
+        allEchoes.forEach(testEcho -> {
             PreEqData ped = new DefaultPreEqData(testEcho.toPreEqString());
             Signature signature = new PreEqAnalysis(ped).getSignature(ChannelWidth.CW_US_6_4);
-            Assertions.assertEquals(testEcho.getLevelDb(), signature.getMicroReflection(), 0.5d, testEcho.toString());
-            Assertions.assertEquals(testEcho.getExpectedSeverity(), signature.getMicroReflectionSeverity().getName(), testEcho.toString());
+            Assertions.assertEquals(testEcho.getLevelDb(), signature.getMicroReflection(), 0.35d, testEcho.toString());
+            if (testEcho.getExpectedSeverity() != null) {
+                Assertions.assertEquals(testEcho.getExpectedSeverity(), signature.getMicroReflectionSeverity().getName(),
+                        testEcho.toString());
+            }
         });
     }
 

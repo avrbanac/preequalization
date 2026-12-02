@@ -39,7 +39,8 @@ public class TestBook {
                         -0.5617d, -0.5845d, -0.7247d, -0.7140d, -0.6001d, -0.6557d, -0.6870d, -0.6488d,
                         -0.2410d, -0.2443d, -0.1699d, -0.0415d, 0.0545d, -0.0124d, 0.4373d, 0.2381d})
                 // delay 198.0 ns = 1.014 T (v0.5.0 echo estimate); before v0.5.0 the coarse ICFR peak method reported 0
-                .setSignature(-19.339d, "highMonitoringFrequency", 198.0d)
+                // MR -19.205 since v0.5.1 (256-point zero-padded FFT); -19.339 with the undersampled 32-point ripple before
+                .setSignature(-19.205d, "highMonitoringFrequency", 198.0d)
                 .build());
 
         // Default string of the test app (preeq-view.fxml): MTNA 511 CM, strong echo between taps 10 and 11 (~2.6 T after the main
@@ -55,7 +56,8 @@ public class TestBook {
                         -2.3057d, -2.3728d, -2.044d, -1.4109d, -0.5198d, 0.627d, 1.8216d, 2.2687d,
                         1.6623d, 0.4953d, -0.7458d, -1.8261d, -2.5356d, -2.8753d, -2.7852d, -2.2839d,
                         -1.328d, -0.1983d, 1.045d, 2.0591d, 2.2617d, 1.6123d, 0.4746d, -0.544d})
-                .setSignature(-10.82d, "immediateActionRequired", 511.2d)
+                // MR -10.745 since v0.5.1 (256-point zero-padded FFT); -10.82 before
+                .setSignature(-10.745d, "immediateActionRequired", 511.2d)
                 .build());
 
 
@@ -131,8 +133,8 @@ public class TestBook {
 
         //******************************************************************************************************************
         // ALL GROUND-TRUTH ECHO TESTS (EchoChannelGenerator: single echo, main tap 8, amplitude 2047). Levels avoid the
-        // CableLabs severity thresholds (-18 / -25 dBc, CM-GL-PNMP-V03 6.7.2). Long delays (>= 7.5 T) are only used for the delay
-        // test: their MR level reads ~1.3 dB low (open question, see docs/references).
+        // CableLabs severity thresholds (-18 / -25 dBc, CM-GL-PNMP-V03 6.7.2). Long delays (>= 7.5 T) have no expected severity; their
+        // MR level is checked since v0.5.1 (before, the 32-point ICFR undersampled their ripple and the level read up to ~1.9 dB low).
         //******************************************************************************************************************
         double[] delays = {0.9d, 1d, 1.1d, 1.25d, 1.5d, 1.75d, 2d, 2.4d, 3d, 3.3d, 4.6d, 5d, 5.7d};
         double[] phases = {0d, 2.1d, -1.2d};
