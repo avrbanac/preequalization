@@ -168,6 +168,8 @@ public class TestBook {
                 synthetic(new int[]{8, 9, 11}, new String[]{"07ff0000", "00200000", "00100000"}), -100d, -100d, -100d));
         ratioLimits.add(new TestRatioLimit("tap 9 empty, pre and post energy equal",
                 synthetic(new int[]{7, 8, 11}, new String[]{"00100000", "07ff0000", "00100000"}), 0d, null, 100d));
+        ratioLimits.add(new TestRatioLimit("clean string (main tap only)",
+                synthetic(new int[]{8}, new String[]{"07ff0000"}), 0d, -100d, 0d));
         ratioLimits.add(new TestRatioLimit("taps 7 and 9 empty",
                 synthetic(new int[]{5, 8, 11}, new String[]{"00100000", "07ff0000", "00100000"}), 0d, null, 0d));
 
@@ -266,6 +268,16 @@ public class TestBook {
                 responseSummaries.add(new TestResponseSummary(name, dispersive, cw, "group delay mean",
                         PreEqResponseSummary::getGroupDelayMean, 0d, 1d));
             }
+            // clean channel: flat response, 0 dB (main tap = MTNA), no group delay
+            String clean = EchoChannelGenerator.fromChannelResponse(f -> Complex.ONE);
+            responseSummaries.add(new TestResponseSummary("clean channel", clean, cw, "amplitude mean",
+                    PreEqResponseSummary::getAmplitudeMean, 0d, 0.05d));
+            responseSummaries.add(new TestResponseSummary("clean channel", clean, cw, "amplitude ripple p-p",
+                    PreEqResponseSummary::getAmplitudeRipplePeakToPeak, 0d, 0.05d));
+            responseSummaries.add(new TestResponseSummary("clean channel", clean, cw, "group delay mean",
+                    PreEqResponseSummary::getGroupDelayMean, 0d, 1d));
+            responseSummaries.add(new TestResponseSummary("clean channel", clean, cw, "group delay ripple p-p",
+                    PreEqResponseSummary::getGroupDelayRipplePeakToPeak, 0d, 1d));
         }
 
         // echoes too close to the main tap to be located from T-spaced taps (must be reported as not resolved)

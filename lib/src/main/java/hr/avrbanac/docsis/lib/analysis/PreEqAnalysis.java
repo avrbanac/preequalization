@@ -363,8 +363,9 @@ public class PreEqAnalysis {
      * @param nearPostMainTapCount int count of the post-main taps considered near reflections
      * @param onlyFarReflections boolean value - true if near reflections should be left out of the calculation
      * @param method {@link TdrMethod} used for the estimation
-     * @return {@link EchoEstimate} with the delay in symbol periods
-     * @throws PreEqException {@link PreEqException#TDR_CALCULATION_ERROR} if there is no post-main energy in the searched region
+     * @return {@link EchoEstimate} with the delay in symbol periods; {@link EchoEstimate#noEcho(TdrMethod)} (not present) if there is no
+     * post-main tap energy in the searched region
+     * @throws PreEqException {@link PreEqException#TDR_CALCULATION_ERROR} if the searched region is empty (invalid near-tap count)
      */
     public EchoEstimate getEchoEstimate(
             final int nearPostMainTapCount,
@@ -439,7 +440,7 @@ public class PreEqAnalysis {
             if (mag[i] > mag[maxPtr]) maxPtr = i;
         }
 
-        if (mag[maxPtr] == 0d) throw PreEqException.TDR_CALCULATION_ERROR;
+        if (mag[maxPtr] == 0d) return EchoEstimate.noEcho(TdrMethod.BAND_LIMITED);
 
         double step = (to - from) / steps;
         double delay = from + maxPtr * step;
@@ -469,7 +470,7 @@ public class PreEqAnalysis {
             if (tapMagnitudeDb(coefficients, k) > tapMagnitudeDb(coefficients, peakPtr)) peakPtr = k;
         }
 
-        if (coefficients.get(peakPtr).getEnergy() == 0L) throw PreEqException.TDR_CALCULATION_ERROR;
+        if (coefficients.get(peakPtr).getEnergy() == 0L) return EchoEstimate.noEcho(TdrMethod.CABLELABS_PARABOLIC);
 
         double tapDelay = peakPtr - mainPtr;
         // left neighbour of the first post-main tap is the main tap: not a local peak, no interpolation possible (6.6.4)

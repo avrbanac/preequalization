@@ -13,6 +13,7 @@ import hr.avrbanac.docsis.lib.struct.PreEqData;
 import hr.avrbanac.docsis.lib.struct.DefaultPreEqData;
 import hr.avrbanac.docsis.lib.util.MathUtility;
 import hr.avrbanac.docsis.lib.util.ParsingUtility;
+import org.apache.commons.math3.complex.Complex;
 import org.apache.commons.math3.util.Precision;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -110,6 +111,34 @@ class PreEqDataTest {
                 Assertions.assertEquals(expected, period, 0.01d * expected, testEcho + " " + channelWidth + " peaks " + peaks);
             }
         });
+    }
+
+    /**
+     * A clean pre-eq string (main tap only, as from a short reference plant, CM-GL-PNMP-V03 6.5.1) is valid: no "division by zero"
+     * rejection, ratios at their limits, no echo (both TDR methods), signature at -100 dBc, good and within the PHY bound.
+     */
+    @Test
+    void testCleanString() {
+        String clean = EchoChannelGenerator.fromChannelResponse(f -> Complex.ONE);
+        PreEqData ped = new DefaultPreEqData(clean);
+        Assertions.assertEquals(0L, ped.getPreMTE() + ped.getPostMTE(), "main tap only");
+        Assertions.assertEquals(DefaultPreEqData.RATIO_DB_LIMIT, ped.getMTR(), 1e-9, "MTR");
+        Assertions.assertEquals(-DefaultPreEqData.RATIO_DB_LIMIT, ped.getNMTER(), 1e-9, "NMTER");
+        Assertions.assertEquals(-DefaultPreEqData.RATIO_DB_LIMIT, ped.getPostMTTER(), 1e-9, "PostMTTER");
+        Assertions.assertEquals(0d, ped.getMTC(), 1e-9, "MTC");
+
+        PreEqAnalysis pea = new PreEqAnalysis(ped);
+        for (TdrMethod method : TdrMethod.values()) {
+            EchoEstimate echo = pea.getEchoEstimate(0, false, method);
+            Assertions.assertFalse(echo.isPresent(), method + " echo present");
+            Assertions.assertEquals(0d, pea.getTDR(ChannelWidth.CW_US_6_4, 0, false, method), 1e-9, method + " TDR");
+        }
+
+        Signature signature = pea.getSignature(ChannelWidth.CW_US_6_4);
+        Assertions.assertFalse(signature.hasEcho(), "signature echo");
+        Assertions.assertEquals(-DefaultPreEqData.RATIO_DB_LIMIT, signature.getMicroReflection(), 1e-9, "MR level");
+        Assertions.assertEquals("noActionRequired", signature.getMicroReflectionSeverity().getName(), "severity");
+        Assertions.assertTrue(signature.isWithinPhyBound(), "PHY bound");
     }
 
     /**

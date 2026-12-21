@@ -228,11 +228,13 @@ public class PreEqualizationController {
         String boundDelay = Double.isInfinite(bound.getMaxDelayNs())
                 ? "> 1.0 \u00b5s"
                 : String.format("\u2264 %.1f \u00b5s", bound.getMaxDelayNs() / 1000d);
-        signature.setText(String.format("Severity: %s  |  MR %.2f dBc  |  delay %s%.1f ns  |  PHY bound %.0f dBc (%s): %s",
+        String delay = !preEqSignature.hasEcho()
+                ? "no echo"
+                : String.format("%s%.1f ns", preEqSignature.isDelayResolved() ? "" : "\u2264 ", preEqSignature.getDelay());
+        signature.setText(String.format("Severity: %s  |  MR %.2f dBc  |  delay %s  |  PHY bound %.0f dBc (%s): %s",
                 preEqSignature.getMicroReflectionSeverity().getName(),
                 preEqSignature.getMicroReflection(),
-                preEqSignature.isDelayResolved() ? "" : "\u2264 ",
-                preEqSignature.getDelay(),
+                delay,
                 bound.getLevelDbc(),
                 boundDelay,
                 phy));
@@ -244,6 +246,7 @@ public class PreEqualizationController {
      * @return {@link String} formatted distance
      */
     private String formatTDR(final EchoEstimate echo) {
+        if (!echo.isPresent()) return "no echo";
         double distance = Precision.round(echo.getDistance(channelWidth), 2);
         return echo.isResolved()
                 ? distance + " m"

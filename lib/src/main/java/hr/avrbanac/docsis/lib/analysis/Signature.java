@@ -1,5 +1,7 @@
 package hr.avrbanac.docsis.lib.analysis;
 
+import hr.avrbanac.docsis.lib.struct.DefaultPreEqData;
+
 /**
  * Pre-equalization strings carry the information of the line degradation. From pre-eq taps adjustments, using the FFT, a frequency domain
  * can be calculated out. This represents In Channel Frequency Response. By comparing multiple ICFRs from devices that share certain network
@@ -24,6 +26,7 @@ public class Signature {
     private final double delay;
     private final boolean delayResolved;
     private final MicroReflectionBound phyBound;
+    private final boolean echoPresent;
 
     /**
      * Create {@link Signature} with default CableLabs threshold recommendations.
@@ -58,6 +61,7 @@ public class Signature {
         microReflectionSeverity = calculateMicroReflectionSeverity(thresholdLevel);
         delay = echo.getDelayNs(channelWidth);
         delayResolved = echo.isResolved();
+        echoPresent = echo.isPresent();
         // an unresolved echo is at most ~1 T (<= 391 ns even at 3.2 MHz), so its nominal delay gives the right bound (<= 0.5 us)
         phyBound = MicroReflectionBound.forDelayNs(delay);
     }
@@ -79,7 +83,8 @@ public class Signature {
      */
     private static double calculateMicroReflection(final double peakToPeak) {
         double vswr = Math.sqrt(Math.pow(10, peakToPeak / 10));
-        return 10 * Math.log10(Math.pow((vswr - 1) / (vswr + 1), 2));
+        // a flat response (no ripple) would give log10(0): limited like the other dB ratios
+        return Math.max(-DefaultPreEqData.RATIO_DB_LIMIT, 10 * Math.log10(Math.pow((vswr - 1) / (vswr + 1), 2)));
     }
 
     private MicroReflectionSeverity calculateMicroReflectionSeverity(final MicroReflectionSeverityThreshold thresholdLevel) {
@@ -123,6 +128,15 @@ public class Signature {
      */
     public boolean isDelayResolved() {
         return delayResolved;
+    }
+
+    /**
+     * Returns whether there is an echo at all.
+     * @return boolean false for a response without post-main tap energy (clean channel): delay 0 ns, micro-reflection at the
+     * -{@link DefaultPreEqData#RATIO_DB_LIMIT} dBc limit
+     */
+    public boolean hasEcho() {
+        return echoPresent;
     }
 
     /**

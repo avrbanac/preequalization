@@ -239,10 +239,8 @@ public class DefaultPreEqData implements PreEqData {
             lMTE = mainTap.getEnergy();
             lPreMTE = calculateEnergyForTaps(1, mainTapIndex - 1);
             lPostMTE = calculateEnergyForTaps(mainTapIndex + 1, TAP_COUNT);
-            if (lPreMTE + lPostMTE == 0L || lPostMTE == 0L) {
-                throw new PreEqException("Error in decoding, this would produce division by zero");
-            }
-
+            // no pre- or post-main energy (e.g. a clean short reference plant, CM-GL-PNMP-V03 6.5.1) is valid: every ratio below goes
+            // through energyRatioDb, which limits zero-energy ratios to +-RATIO_DB_LIMIT instead of dividing by zero
             lTTE = lPreMTE + lMTE + lPostMTE;
             dMTC = energyRatioDb(lTTE, lMTE);
             dMTR = energyRatioDb(lMTE, lPreMTE + lPostMTE);
