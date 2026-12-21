@@ -73,6 +73,19 @@ class PreEqDataTest {
     }
 
     /**
+     * Ground-truth test: MTNA (main tap nominal amplitude) must equal the CM amplitude the string was generated with, for main-tap and
+     * total-energy normalization and echoes up to -10 dB; MTNE must be its square.
+     */
+    @Test
+    void testMtna() {
+        TestBook.getMtnaTests().forEach(testMtna -> {
+            PreEqData ped = new DefaultPreEqData(testMtna.getPreEqString());
+            Assertions.assertEquals(testMtna.getExpectedMtna(), ped.getMTNA(), testMtna.getDescription());
+            Assertions.assertEquals(testMtna.getExpectedMtna() * testMtna.getExpectedMtna(), ped.getMTNE(), testMtna.getDescription());
+        });
+    }
+
+    /**
      * Both FFT input layouts must give the same ICFR magnitude, in the same point order, for the default and a zero-padded size: the
      * position of the taps in the FFT input only adds a linear phase (CM-GL-PNMP-V03 6.5.2 places the main tap at input 16 of 32).
      */

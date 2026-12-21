@@ -21,6 +21,7 @@ public class TestBook {
     private static final List<TestEcho> subSymbolEchoes = new ArrayList<>();
     private static final List<TestRatioLimit> ratioLimits = new ArrayList<>();
     private static final List<String> fftLayoutStrings = new ArrayList<>();
+    private static final List<TestMtna> mtnaTests = new ArrayList<>();
 
     static {
         //****************************
@@ -174,6 +175,24 @@ public class TestBook {
         fftLayoutStrings.add(EchoChannelGenerator.singleEcho(3.3d, -22d, -0.7d, 13, 2047));
         fftLayoutStrings.add(EchoChannelGenerator.singleEcho(1.6d, -15d, 0.4d, 8, 511));
 
+        //*****************************************************************************************************************
+        // ALL MTNA TESTS: strings generated with a known CM amplitude (2^n - 1, 511 ... 32767; CM-GL-PNMP-V03 Table 3 lists
+        // 511 / 1023 / 2047, 32767 is seen in the field). Both normalizations: main tap at full amplitude (total energy above
+        // amplitude^2) and total energy = amplitude^2 (main tap below amplitude, as in the real-world strings).
+        //*****************************************************************************************************************
+        int[] amplitudes = {511, 1023, 2047, 4095, 8191, 16383, 32767};
+        double[] mtnaEchoLevels = {-30d, -20d, -15d, -10d};
+        for (int amplitude : amplitudes) {
+            for (EchoChannelGenerator.Normalization normalization : EchoChannelGenerator.Normalization.values()) {
+                for (double level : mtnaEchoLevels) {
+                    mtnaTests.add(new TestMtna(
+                            "amplitude " + amplitude + ", " + normalization + ", echo " + level + " dB",
+                            EchoChannelGenerator.singleEcho(2.4d, level, 0.7d, 8, amplitude, normalization),
+                            amplitude));
+                }
+            }
+        }
+
         // echoes too close to the main tap to be located from T-spaced taps (must be reported as not resolved)
         double[] subSymbolDelays = {0.3d, 0.5d};
         for (double delay : subSymbolDelays) {
@@ -230,6 +249,14 @@ public class TestBook {
      */
     public static List<TestEcho> getEchoes() {
         return echoes;
+    }
+
+    /**
+     * Returns statically defined MTNA test data.
+     * @return {@link List} of {@link TestMtna} data
+     */
+    public static List<TestMtna> getMtnaTests() {
+        return mtnaTests;
     }
 
     /**

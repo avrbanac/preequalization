@@ -32,18 +32,25 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   with `i - mainTapIndex` (correct only for main tap 8 with 32 points; out of bounds for zero-padded sizes) and its output was not
   rotated (band edge instead of channel center at the start). Both fixed; this was the "mixed up" output the old Javadoc described
 
+- MTNA (main tap nominal amplitude) was rounded *up* to the next 2^n - 1 class (with a 0.05% window below it), so sqrt(TTE) just above
+  2^n jumped a whole class (factor 2, 6 dB on the ICFR level and the nominal tap ratios). With the main tap at full amplitude, any
+  echo of -20 dB or stronger did that (21 of 56 generated cases wrong, e.g. 2047 -> 4095, 32767 -> 65535, which is impossible for
+  16-bit coefficients); the real 511 test string was 0.01% from flipping to 1023. Now the class nearest to sqrt(TTE) on a log scale,
+  limited to 511..32767 (CM-GL-PNMP-V03 Table 3, RFC 4546 16-bit range). Real test strings unchanged (2047, 511)
 ### Changed
 - error code of `STRING_NOT_BYTE_REPRESENTATION` changed from 2000 to **1001**: it duplicated `COEFFICIENT_MISMATCH_BYTE_SIZE`
   (2000), so callers could not tell the two apart by `getErrorCode()`. Codes now group as 1xxx string input, 2xxx coefficient,
   3xxx header / analysis. Callers that compared against 2000 for non-hex input must use 1001
 
 ### Added
+- `EchoChannelGenerator.Normalization` (test scope): `MAIN_TAP` (default) or `TOTAL_ENERGY` scaling of generated strings
 - `PreEqAnalysis(PreEqData, PreEqFFTInputFormat)` constructor to choose the FFT input layout (default stays `FIRST_TAP_FIRST_POINT`)
 - `PreEqAnalysis.getInChannelFrequencyResponseMagnitude(int points)`: ICFR magnitude from a zero-padded FFT of the given size (the
   32-point response used by the app chart is unchanged)
 
 ### Tested
 - `testErrorCodesUnique`: every `ErrorClass` must have its own error code
+- `testMtna` (`TestMtna` in `TestBook`): 56 generated strings, amplitudes 511..32767, both CM normalizations, echoes -30..-10 dB
 - `testFftLayoutsEquivalent`: both FFT input layouts give identical ICFR magnitudes (main taps 6 / 8 / 13, default and 256 points)
 - `testRatioLimits` (`TestRatioLimit` in `TestBook`): dB ratio metrics stay finite for zero-energy edge cases
 - micro-reflection ground-truth test now also covers long echoes (7.5-15 T) and uses a 0.35 dB tolerance (was 0.5 dB, short echoes
