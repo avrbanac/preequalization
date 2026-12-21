@@ -1,9 +1,11 @@
 package hr.avrbanac.docsis.lib;
 
 import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
+import hr.avrbanac.docsis.lib.analysis.CorrelationResult;
 import hr.avrbanac.docsis.lib.analysis.EchoEstimate;
 import hr.avrbanac.docsis.lib.analysis.MicroReflectionBound;
 import hr.avrbanac.docsis.lib.analysis.PreEqAnalysis;
+import hr.avrbanac.docsis.lib.analysis.PreEqCorrelation;
 import hr.avrbanac.docsis.lib.analysis.PreEqFFTInputFormat;
 import hr.avrbanac.docsis.lib.analysis.PreEqResponseSummary;
 import hr.avrbanac.docsis.lib.analysis.Signature;
@@ -111,6 +113,41 @@ class PreEqDataTest {
                 Assertions.assertEquals(expected, period, 0.01d * expected, testEcho + " " + channelWidth + " peaks " + peaks);
             }
         });
+    }
+
+    /**
+     * Ground-truth test of CM response matching (CM-GL-PNMP-V03 6.7.6.2): identical channels match strongly regardless of amplitude,
+     * encoding and main tap position; for the same echo delay the match equals the closed form 10 log((1 - |a|^2) / |b - a|^2);
+     * different echoes do not match; an in-home echo prevents a match unless the close-in taps are zeroed.
+     */
+    @Test
+    void testCorrelation() {
+        TestBook.getCorrelations().forEach(test -> {
+            CorrelationResult result = PreEqCorrelation.compare(new DefaultPreEqData(test.getPreEqStringA()),
+                    new DefaultPreEqData(test.getPreEqStringB()), test.getCloseInTaps());
+            Assertions.assertEquals(test.getExpectedBond(), result.getBond(), test + " " + result);
+            if (test.getExpectedMatch() != null) {
+                Assertions.assertEquals(test.getExpectedMatch(), result.getMatch(), test.getTolerance(), test + " " + result);
+            }
+        });
+    }
+
+    /**
+     * Grouping test (CM-GL-PNMP-V03 6.7.6.1): CMs sharing a plant echo end up in one group (also with a different amplitude, encoding or
+     * an additional in-home echo when the close-in taps are zeroed), a clean CM is left out, a CM with its own echo is a group of one;
+     * the match matrix is symmetric.
+     */
+    @Test
+    void testCorrelationGroups() {
+        List<PreEqData> cms = new ArrayList<>();
+        TestBook.getGroupingCms().forEach(preEqString -> cms.add(new DefaultPreEqData(preEqString)));
+        double[][] matrix = PreEqCorrelation.matchMatrix(cms, 1);
+        for (int i = 0; i < cms.size(); i++) {
+            for (int j = 0; j < cms.size(); j++) {
+                Assertions.assertEquals(matrix[i][j], matrix[j][i], 1e-12, "matrix symmetric at " + i + "," + j);
+            }
+        }
+        Assertions.assertEquals(TestBook.getExpectedGroups(), PreEqCorrelation.groups(cms, 1), "groups");
     }
 
     /**

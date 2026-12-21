@@ -1,10 +1,12 @@
 package hr.avrbanac.docsis.lib;
 
 import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
+import hr.avrbanac.docsis.lib.analysis.CorrelationBond;
 import hr.avrbanac.docsis.lib.analysis.MicroReflectionBound;
 import hr.avrbanac.docsis.lib.analysis.PreEqResponseSummary;
 import hr.avrbanac.docsis.lib.struct.DefaultCoefficient;
 import org.apache.commons.math3.complex.Complex;
+import org.apache.commons.math3.complex.ComplexUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +30,9 @@ public class TestBook {
     private static final List<TestPhyBound> phyBounds = new ArrayList<>();
     private static final List<TestResponseSummary> responseSummaries = new ArrayList<>();
     private static final List<TestChannel> invarianceChannels = new ArrayList<>();
+    private static final List<TestCorrelation> correlations = new ArrayList<>();
+    private static final List<String> groupingCms = new ArrayList<>();
+    private static final List<List<Integer>> expectedGroups = new ArrayList<>();
 
     static {
         //****************************
@@ -293,6 +298,62 @@ public class TestBook {
         invarianceChannels.add(new TestChannel("group delay slope 1.5 T per Rs",
                 f -> new Complex(Math.cos(-Math.PI * 1.5d * f * f), Math.sin(-Math.PI * 1.5d * f * f))));
 
+        //*****************************************************************************************************************
+        // ALL CM RESPONSE MATCHING TESTS (CM-GL-PNMP-V03 6.7.6.2 frequency domain division, 32 points, main tap at index 0).
+        // Same echo delay tau, echo a in CM A and b in CM B: the quotient of the equalizers is (1 + b e) / (1 + a e) =
+        // 1 + (b - a) e (1 - a e + ...), so the match is exactly 10 log((1 - |a|^2) / |b - a|^2) for an integer tau.
+        //*****************************************************************************************************************
+        String cmX = EchoChannelGenerator.fromChannelResponse(echoResponse(3d, -20d, 0.5d), 2047,
+                EchoChannelGenerator.Normalization.TOTAL_ENERGY, EchoChannelGenerator.Encoding.FOUR_NIBBLE);
+        correlations.add(new TestCorrelation("identical CMs", cmX, cmX, 0, CorrelationBond.STRONG, 100d, 1e-9));
+        correlations.add(new TestCorrelation("same channel, 511 main-tap 3-nibble vs 32767 total-energy 4-nibble",
+                EchoChannelGenerator.fromChannelResponse(echoResponse(3d, -20d, 0.5d), 511,
+                        EchoChannelGenerator.Normalization.MAIN_TAP, EchoChannelGenerator.Encoding.THREE_NIBBLE),
+                EchoChannelGenerator.fromChannelResponse(echoResponse(3d, -20d, 0.5d), 32767,
+                        EchoChannelGenerator.Normalization.TOTAL_ENERGY, EchoChannelGenerator.Encoding.FOUR_NIBBLE),
+                0, CorrelationBond.STRONG, null, 0d));
+        correlations.add(new TestCorrelation("same channel, main tap 6 vs main tap 8",
+                EchoChannelGenerator.singleEcho(3d, -20d, 0.5d, 6, 2047), EchoChannelGenerator.singleEcho(3d, -20d, 0.5d),
+                0, CorrelationBond.STRONG, null, 0d));
+        double[][] echoPairs = {{-20d, 0.5d, -22d, 0.5d}, {-20d, 0.5d, -20d, 1.0d}, {-20d, 0.5d, -26d, 0.5d}, {-15d, 0d, -20d, 0d},
+                {-20d, 0.5d, -20d, 0.6d}};
+        for (double[] pair : echoPairs) {
+            Complex ea = ComplexUtils.polar2Complex(Math.pow(10d, pair[0] / 20d), pair[1]);
+            Complex eb = ComplexUtils.polar2Complex(Math.pow(10d, pair[2] / 20d), pair[3]);
+            double match = 10d * Math.log10((1d - ea.abs() * ea.abs()) / Math.pow(eb.subtract(ea).abs(), 2));
+            CorrelationBond bond = match >= 25d ? CorrelationBond.STRONG : match >= 18d ? CorrelationBond.WEAK : CorrelationBond.NONE;
+            correlations.add(new TestCorrelation(String.format("same 3 T echo, %.0f dB / %.1f rad vs %.0f dB / %.1f rad", pair[0],
+                    pair[1], pair[2], pair[3]), generateEnergy(echoResponse(3d, pair[0], pair[1])),
+                    generateEnergy(echoResponse(3d, pair[2], pair[3])), 0, bond, match, 0.2d));
+        }
+        correlations.add(new TestCorrelation("different echo delays 2 T vs 5 T", generateEnergy(echoResponse(2d, -15d, 0.5d)),
+                generateEnergy(echoResponse(5d, -15d, 0.5d)), 0, CorrelationBond.NONE, null, 0d));
+        // a CM with the shared plant echo plus its own in-home echo at 1 T matches only with the close-in taps zeroed
+        String plantX = generateEnergy(echoResponse(4d, -15d, 0.5d));
+        String plantXInHome = generateEnergy(f -> echoResponse(4d, -15d, 0.5d).apply(f).multiply(echoResponse(1d, -15d, 1.3d).apply(f)));
+        String plantZInHome = generateEnergy(f -> echoResponse(6d, -15d, 0.5d).apply(f).multiply(echoResponse(1d, -15d, 1.3d).apply(f)));
+        correlations.add(new TestCorrelation("plant echo vs plant echo + in-home echo, nothing zeroed", plantX, plantXInHome, 0,
+                CorrelationBond.NONE, null, 0d));
+        correlations.add(new TestCorrelation("plant echo vs plant echo + in-home echo, close-in taps +-1 zeroed", plantX, plantXInHome,
+                1, CorrelationBond.STRONG, null, 0d));
+        correlations.add(new TestCorrelation("control: plant echo vs other plant echo + in-home echo, close-in taps +-1 zeroed", plantX,
+                plantZInHome, 1, CorrelationBond.NONE, null, 0d));
+
+        // grouping (close-in taps +-1 zeroed): plant echo X shared by CMs 0, 1 (511, 3-nibble), 2 (plus in-home echo); plant echo Y
+        // shared by CMs 3, 4 (1023); CM 5 is clean (not grouped); CM 6 has its own echo (a group of one)
+        groupingCms.add(plantX);
+        groupingCms.add(EchoChannelGenerator.fromChannelResponse(echoResponse(4d, -15d, 0.5d), 511,
+                EchoChannelGenerator.Normalization.MAIN_TAP, EchoChannelGenerator.Encoding.THREE_NIBBLE));
+        groupingCms.add(plantXInHome);
+        groupingCms.add(generateEnergy(echoResponse(6d, -18d, -1d)));
+        groupingCms.add(EchoChannelGenerator.fromChannelResponse(echoResponse(6d, -18d, -1d), 1023,
+                EchoChannelGenerator.Normalization.TOTAL_ENERGY, EchoChannelGenerator.Encoding.FOUR_NIBBLE));
+        groupingCms.add(generateEnergy(f -> Complex.ONE));
+        groupingCms.add(generateEnergy(echoResponse(2d, -15d, 2d)));
+        expectedGroups.add(java.util.Arrays.asList(0, 1, 2));
+        expectedGroups.add(java.util.Arrays.asList(3, 4));
+        expectedGroups.add(java.util.Collections.singletonList(6));
+
         // echoes too close to the main tap to be located from T-spaced taps (must be reported as not resolved)
         double[] subSymbolDelays = {0.3d, 0.5d};
         for (double delay : subSymbolDelays) {
@@ -349,6 +410,40 @@ public class TestBook {
      */
     public static List<TestEcho> getEchoes() {
         return echoes;
+    }
+
+    /**
+     * Returns statically defined CM response matching test data.
+     * @return {@link List} of {@link TestCorrelation} data
+     */
+    public static List<TestCorrelation> getCorrelations() {
+        return correlations;
+    }
+
+    /**
+     * Returns the pre-eq strings of the CMs used for the grouping test.
+     * @return {@link List} of pre-eq strings
+     */
+    public static List<String> getGroupingCms() {
+        return groupingCms;
+    }
+
+    /**
+     * Returns the expected groups (indices into {@link #getGroupingCms()}) for the grouping test.
+     * @return {@link List} of groups
+     */
+    public static List<List<Integer>> getExpectedGroups() {
+        return expectedGroups;
+    }
+
+    /**
+     * Generates a pre-eq string for the channel response with amplitude 2047, total-energy normalization and 4-nibble encoding.
+     * @param response {@link java.util.function.DoubleFunction} H(f)
+     * @return {@link String} pre-eq string
+     */
+    private static String generateEnergy(final java.util.function.DoubleFunction<Complex> response) {
+        return EchoChannelGenerator.fromChannelResponse(response, 2047, EchoChannelGenerator.Normalization.TOTAL_ENERGY,
+                EchoChannelGenerator.Encoding.FOUR_NIBBLE);
     }
 
     /**
