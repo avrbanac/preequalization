@@ -2,6 +2,7 @@ package hr.avrbanac.docsis.lib;
 
 import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
 import hr.avrbanac.docsis.lib.analysis.EchoEstimate;
+import hr.avrbanac.docsis.lib.analysis.MicroReflectionBound;
 import hr.avrbanac.docsis.lib.analysis.PreEqAnalysis;
 import hr.avrbanac.docsis.lib.analysis.PreEqFFTInputFormat;
 import hr.avrbanac.docsis.lib.analysis.Signature;
@@ -107,6 +108,41 @@ class PreEqDataTest {
                 double expected = symRate / testEcho.getDelay();
                 Assertions.assertEquals(expected, period, 0.01d * expected, testEcho + " " + channelWidth + " peaks " + peaks);
             }
+        });
+    }
+
+    /**
+     * DOCSIS PHY micro-reflection bound lookup (CM-SP-PHYv3.0 Table 5-2): limits by delay, inclusive upper edges; the same tap count is a
+     * different delay (and possibly a different bound) per channel width.
+     */
+    @Test
+    void testMicroReflectionBoundLookup() {
+        Assertions.assertEquals(MicroReflectionBound.UP_TO_0_5_US, MicroReflectionBound.forDelayNs(0d));
+        Assertions.assertEquals(MicroReflectionBound.UP_TO_0_5_US, MicroReflectionBound.forDelayNs(500d));
+        Assertions.assertEquals(MicroReflectionBound.UP_TO_1_0_US, MicroReflectionBound.forDelayNs(500.001d));
+        Assertions.assertEquals(MicroReflectionBound.UP_TO_1_0_US, MicroReflectionBound.forDelayNs(1000d));
+        Assertions.assertEquals(MicroReflectionBound.ABOVE_1_0_US, MicroReflectionBound.forDelayNs(1000.001d));
+        Assertions.assertEquals(MicroReflectionBound.UP_TO_0_5_US, MicroReflectionBound.forDelay(2d, ChannelWidth.CW_US_6_4));
+        Assertions.assertEquals(MicroReflectionBound.UP_TO_1_0_US, MicroReflectionBound.forDelay(2d, ChannelWidth.CW_US_3_2));
+        Assertions.assertEquals(-10d, MicroReflectionBound.UP_TO_0_5_US.getLevelDbc());
+        Assertions.assertEquals(-20d, MicroReflectionBound.UP_TO_1_0_US.getLevelDbc());
+        Assertions.assertEquals(-30d, MicroReflectionBound.ABOVE_1_0_US.getLevelDbc());
+        Assertions.assertTrue(MicroReflectionBound.UP_TO_1_0_US.isWithin(-20d));
+        Assertions.assertFalse(MicroReflectionBound.UP_TO_1_0_US.isWithin(-19.9d));
+    }
+
+    /**
+     * Ground-truth test: a generated echo is assigned the PHY bound of its delay (for the selected channel width) and is correctly
+     * classified as within / above the bound by {@link Signature}.
+     */
+    @Test
+    void testPhyBound() {
+        TestBook.getPhyBounds().forEach(testBound -> {
+            PreEqAnalysis pea = new PreEqAnalysis(new DefaultPreEqData(testBound.getEcho().toPreEqString()));
+            Signature signature = pea.getSignature(testBound.getChannelWidth());
+            String msg = testBound + " -> MR " + signature.getMicroReflection() + " dBc, delay " + signature.getDelay() + " ns";
+            Assertions.assertEquals(testBound.getExpectedBound(), signature.getPhyBound(), msg);
+            Assertions.assertEquals(testBound.isExpectedWithin(), signature.isWithinPhyBound(), msg);
         });
     }
 

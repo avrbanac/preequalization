@@ -1,5 +1,7 @@
 package hr.avrbanac.docsis.app;
 
+import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
+import hr.avrbanac.docsis.lib.analysis.MicroReflectionBound;
 import hr.avrbanac.docsis.lib.struct.PreEqData;
 import javafx.beans.NamedArg;
 import javafx.collections.FXCollections;
@@ -30,9 +32,14 @@ public class TapBarChart extends StackedBarChart<String, Double> {
      * If app is reused (calculating/plotting multiple pre-eq strings), this mechanism makes sure there are no overlapping/leaking objects.
      */
     private final List<Line> addedLines = new ArrayList<>();
-    private double nearMicroreflectionBoundary = -25d;
-    private double farMicroreflectionBoundary = -35d;
-    private int numberOfNearTaps = 2;
+    /**
+     * Main tap index (not an array index) of the data shown; post-main taps are drawn against the PHY bounds.
+     */
+    private int mainTapIndex = -1;
+    /**
+     * Channel width of the data shown; it converts tap delays (T) to time for the PHY bounds.
+     */
+    private ChannelWidth channelWidth = ChannelWidth.CW_US_6_4;
 
     /**
      * The only needed CTOR for this fixed version of the barchart.
@@ -46,37 +53,19 @@ public class TapBarChart extends StackedBarChart<String, Double> {
         super(xAxis, yAxis);
     }
 
-    public double getNearMicroreflectionBoundary() {
-        return nearMicroreflectionBoundary;
-    }
-
-    public void setNearMicroreflectionBoundary(double nearMicroreflectionBoundary) {
-        this.nearMicroreflectionBoundary = nearMicroreflectionBoundary;
-    }
-
-    public double getFarMicroreflectionBoundary() {
-        return farMicroreflectionBoundary;
-    }
-
-    public void setFarMicroreflectionBoundary(double farMicroreflectionBoundary) {
-        this.farMicroreflectionBoundary = farMicroreflectionBoundary;
-    }
-
-    public int getNumberOfNearTaps() {
-        return numberOfNearTaps;
-    }
-
-    public void setNumberOfNearTaps(int numberOfNearTaps) {
-        this.numberOfNearTaps = numberOfNearTaps;
-    }
-
     /**
      * Sets stacked barchart data (for taps graph) with filled series. It needs to be stacked barchart instead of barchart since there is
      * no easy way to show negative values from bottom to top with barchart. This problem is solved by using stacked graph. There is an
      * invisible bar over each visible tap bar, spanning in Y value all the way up to the zero.
      * @param preEqData {@link PreEqData} provided parsed pre-eq data
+     * @param channelWidth {@link ChannelWidth} of the data, used to place the DOCSIS PHY micro-reflection bounds
      */
-    public void setBarChartData(final PreEqData preEqData) {
+    public void setBarChartData(
+            final PreEqData preEqData,
+            final ChannelWidth channelWidth) {
+
+        this.mainTapIndex = preEqData.getMainTapIndex();
+        this.channelWidth = channelWidth;
         long lMTNE = preEqData.getMTNE();
         ObservableList<XYChart.Series<String, Double>> barData = FXCollections.observableArrayList();
         XYChart.Series<String, Double> invisibleSeries = new XYChart.Series<>();
@@ -137,55 +126,55 @@ public class TapBarChart extends StackedBarChart<String, Double> {
 
     /**
      * There is no easy way to add lines in barchart. By overriding {@link StackedBarChart#layoutPlotChildren()} (in super) it is possible
-     * to add lines to list of plot children.
+     * to add lines to list of plot children. The red step line is the DOCSIS PHY micro-reflection bound (CM-SP-PHYv3.0 Table 5-2:
+     * -10 dBc up to 0.5 us, -20 dBc up to 1.0 us, -30 dBc beyond) over the post-main taps. The steps are placed at the true delays of
+     * 0.5 us and 1.0 us (in symbol periods for the selected channel width), so they can fall between two taps. A tap bar above the line
+     * roughly indicates an echo stronger than the plant is designed for (the exact check uses the signature level, which also accounts
+     * for echoes that spread over two taps).
      */
     @Override
     protected void layoutPlotChildren() {
         super.layoutPlotChildren();
-        if (getData().size() != 0) {
-            Series<String, Double> series = getData().get(0);
-            ObservableList<Data<String, Double>> listOfData = series.getData();
-            double max = -60d;
-            int xIndex = -1;
-            for (int i = 0; i < listOfData.size(); i++) {
-                Data<String, Double> data =  listOfData.get(i);
-                if (data.getYValue() > max) {
-                    max = data.getYValue();
-                    xIndex = i;
-                }
+
+        ListIterator<Line> iterator = addedLines.listIterator();
+        while (iterator.hasNext()) {
+            getPlotChildren().remove(iterator.next());
+            iterator.remove();
+        }
+
+        if (getData().isEmpty() || mainTapIndex < 1) return;
+        ObservableList<Data<String, Double>> listOfData = getData().get(0).getData();
+        int tapCount = listOfData.size();
+        if (mainTapIndex >= tapCount) return;
+
+        double xMain = getXAxis().getDisplayPosition(listOfData.get(mainTapIndex - 1).getXValue());
+        double pitch = getXAxis().getDisplayPosition(listOfData.get(mainTapIndex).getXValue()) - xMain;
+        double symbolNs = 1000d / channelWidth.getSymRate();
+        double start = 0.5d;
+        double end = tapCount - mainTapIndex + 0.5d;
+
+        List<Line> lines = new ArrayList<>();
+        double from = start;
+        Double previousY = null;
+        for (MicroReflectionBound bound : MicroReflectionBound.values()) {
+            double to = Math.min(end, bound.getMaxDelayNs() / symbolNs);
+            if (to <= from) continue;
+            double y = getYAxis().getDisplayPosition(bound.getLevelDbc());
+            if (previousY != null) {
+                lines.add(new Line(xMain + from * pitch, previousY, xMain + from * pitch, y));
             }
+            lines.add(new Line(xMain + from * pitch, y, xMain + to * pitch, y));
+            previousY = y;
+            from = to;
+            if (from >= end) break;
+        }
 
-            if (xIndex > -1) {
-                double x0Prev = getXAxis().getDisplayPosition(listOfData.get(xIndex).getXValue());
-                double x0 = getXAxis().getDisplayPosition(listOfData.get(xIndex + 1).getXValue());
-                double x1 = getXAxis().getDisplayPosition(listOfData.get(xIndex + numberOfNearTaps).getXValue());
-                double x2 = getXAxis().getDisplayPosition(listOfData.get(xIndex + 16).getXValue());
-                double y0 = getYAxis().getDisplayPosition(nearMicroreflectionBoundary);
-                double y1 = getYAxis().getDisplayPosition(farMicroreflectionBoundary);
-                double offset = (x0 - x0Prev) / 2;
-
-                Line[] lines = new Line[]{
-                        new Line(x0 - offset, y0, x1 + offset, y0),
-                        new Line(x1 + offset, y0, x1 + offset, y1),
-                        new Line(x1 + offset, y1, x2 + offset, y1)
-                };
-
-                ListIterator<Line> iterator = addedLines.listIterator();
-                while(iterator.hasNext()){
-                    Line line = iterator.next();
-                    getPlotChildren().remove(line);
-                    iterator.remove();
-                }
-
-                for (Line line : lines) {
-                    addedLines.add(line);
-                    getPlotChildren().add(line);
-                    line.toFront();
-                    line.setStroke(Color.RED);
-                    line.setStrokeWidth(2d);
-                }
-            }
+        for (Line line : lines) {
+            addedLines.add(line);
+            getPlotChildren().add(line);
+            line.toFront();
+            line.setStroke(Color.RED);
+            line.setStrokeWidth(2d);
         }
     }
 }
-

@@ -1,5 +1,7 @@
 package hr.avrbanac.docsis.lib;
 
+import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
+import hr.avrbanac.docsis.lib.analysis.MicroReflectionBound;
 import hr.avrbanac.docsis.lib.struct.DefaultCoefficient;
 import org.apache.commons.math3.complex.Complex;
 
@@ -22,6 +24,7 @@ public class TestBook {
     private static final List<TestRatioLimit> ratioLimits = new ArrayList<>();
     private static final List<String> fftLayoutStrings = new ArrayList<>();
     private static final List<TestMtna> mtnaTests = new ArrayList<>();
+    private static final List<TestPhyBound> phyBounds = new ArrayList<>();
 
     static {
         //****************************
@@ -193,6 +196,29 @@ public class TestBook {
             }
         }
 
+        //*****************************************************************************************************************
+        // ALL PHY MICRO-REFLECTION BOUND TESTS (CM-SP-PHYv3.0 Table 5-2: -10 dBc <= 0.5 us, -20 dBc <= 1.0 us, -30 dBc beyond).
+        // T = 195.3 ns at 6.4 MHz, 390.6 ns at 3.2 MHz. Delays >= 10 % away from 0.5 / 1.0 us, levels 3 dB from the bound.
+        //*****************************************************************************************************************
+        Object[][] phyCases = {
+            // delay T, channel width, expected bound
+            {1.5d, ChannelWidth.CW_US_6_4, MicroReflectionBound.UP_TO_0_5_US},     // 293 ns
+            {2.0d, ChannelWidth.CW_US_6_4, MicroReflectionBound.UP_TO_0_5_US},     // 391 ns
+            {4.0d, ChannelWidth.CW_US_6_4, MicroReflectionBound.UP_TO_1_0_US},     // 781 ns
+            {7.5d, ChannelWidth.CW_US_6_4, MicroReflectionBound.ABOVE_1_0_US},     // 1465 ns
+            {1.0d, ChannelWidth.CW_US_3_2, MicroReflectionBound.UP_TO_0_5_US},     // 391 ns
+            {2.0d, ChannelWidth.CW_US_3_2, MicroReflectionBound.UP_TO_1_0_US},     // 781 ns
+            {4.0d, ChannelWidth.CW_US_3_2, MicroReflectionBound.ABOVE_1_0_US}};    // 1563 ns
+        for (Object[] phyCase : phyCases) {
+            MicroReflectionBound bound = (MicroReflectionBound) phyCase[2];
+            for (double phase : new double[]{0d, 2.1d}) {
+                phyBounds.add(new TestPhyBound(new TestEcho((double) phyCase[0], bound.getLevelDbc() + 3d, phase, null),
+                        (ChannelWidth) phyCase[1], bound, false));
+                phyBounds.add(new TestPhyBound(new TestEcho((double) phyCase[0], bound.getLevelDbc() - 3d, phase, null),
+                        (ChannelWidth) phyCase[1], bound, true));
+            }
+        }
+
         // echoes too close to the main tap to be located from T-spaced taps (must be reported as not resolved)
         double[] subSymbolDelays = {0.3d, 0.5d};
         for (double delay : subSymbolDelays) {
@@ -249,6 +275,14 @@ public class TestBook {
      */
     public static List<TestEcho> getEchoes() {
         return echoes;
+    }
+
+    /**
+     * Returns statically defined PHY micro-reflection bound test data.
+     * @return {@link List} of {@link TestPhyBound} data
+     */
+    public static List<TestPhyBound> getPhyBounds() {
+        return phyBounds;
     }
 
     /**
