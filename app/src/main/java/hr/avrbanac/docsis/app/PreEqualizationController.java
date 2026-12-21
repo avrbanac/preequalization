@@ -5,6 +5,7 @@ import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
 import hr.avrbanac.docsis.lib.analysis.EchoEstimate;
 import hr.avrbanac.docsis.lib.analysis.MicroReflectionBound;
 import hr.avrbanac.docsis.lib.analysis.PreEqAnalysis;
+import hr.avrbanac.docsis.lib.analysis.PreEqResponseSummary;
 import hr.avrbanac.docsis.lib.analysis.Signature;
 import hr.avrbanac.docsis.lib.struct.Coefficient;
 import hr.avrbanac.docsis.lib.struct.DefaultPreEqData;
@@ -45,6 +46,10 @@ public class PreEqualizationController {
     private VBox leftTextVBox;
     @FXML
     private VBox rightTextVBox;
+    @FXML
+    private VBox responseKeysVBox;
+    @FXML
+    private VBox responseValuesVBox;
     @FXML
     private TapBarChart tapsBarChart;
     @FXML
@@ -95,6 +100,7 @@ public class PreEqualizationController {
         double[] icfrMagnitude;
         double[] icfrFrequencies;
         Signature preEqSignature;
+        PreEqResponseSummary responseSummary;
         try {
             preEqData = new DefaultPreEqData(inputString);
             PreEqAnalysis preEqAnalysis = new PreEqAnalysis(preEqData);
@@ -103,13 +109,14 @@ public class PreEqualizationController {
             icfrMagnitude = preEqAnalysis.getInChannelFrequencyResponseMagnitude();
             icfrFrequencies = preEqAnalysis.getInChannelFrequencyResponseFrequencies(channelWidth);
             preEqSignature = preEqAnalysis.getSignature(channelWidth);
+            responseSummary = preEqAnalysis.getResponseSummary(channelWidth);
         } catch (PreEqException e) {
             showError(e.getMessage());
             return;
         }
 
         coefficientTable.setItems(getTableCoefficients(preEqData));
-        addMetricsToVBoxes(preEqData, echo);
+        addMetricsToVBoxes(preEqData, echo, responseSummary);
 
         tapsBarChart.setBarChartData(preEqData, channelWidth);
         icfrLineChart.setICFRData(icfrMagnitude, icfrFrequencies);
@@ -126,6 +133,8 @@ public class PreEqualizationController {
         coefficientTable.setItems(FXCollections.observableArrayList());
         leftTextVBox.getChildren().clear();
         rightTextVBox.getChildren().clear();
+        responseKeysVBox.getChildren().clear();
+        responseValuesVBox.getChildren().clear();
         tapsBarChart.getData().clear();
         icfrLineChart.getData().clear();
 
@@ -138,10 +147,12 @@ public class PreEqualizationController {
      * Helper method to fill up both {@link VBox} with metrics text.
      * @param preEqData {@link PreEqData} provided parsed pre-eq data
      * @param echo {@link EchoEstimate} of the dominant echo, used for the TDR value
+     * @param responseSummary {@link PreEqResponseSummary} amplitude and group delay summary of the equalizer response
      */
     private void addMetricsToVBoxes(
             final PreEqData preEqData,
-            final EchoEstimate echo) {
+            final EchoEstimate echo,
+            final PreEqResponseSummary responseSummary) {
 
         Text title = new Text("Key metrics:");
         title.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 14));
@@ -193,6 +204,45 @@ public class PreEqualizationController {
         for (Text text : values) {
             rightTextVBox.getChildren().add(text);
         }
+
+        addTitle(responseKeysVBox, responseValuesVBox, "Equalizer response:");
+        String[][] response = new String[][]{
+                {"Amplitude mean:", String.format("%.2f dB", responseSummary.getAmplitudeMean())},
+                {"Amplitude slope:", String.format("%.3f dB/MHz", responseSummary.getAmplitudeSlope())},
+                {"Amplitude ripple (p-p):", String.format("%.2f dB", responseSummary.getAmplitudeRipplePeakToPeak())},
+                {"Group delay mean:", String.format("%.1f ns", responseSummary.getGroupDelayMean())},
+                {"Group delay slope:", String.format("%.1f ns/MHz", responseSummary.getGroupDelaySlope())},
+                {"Group delay ripple (p-p):", String.format("%.1f ns", responseSummary.getGroupDelayRipplePeakToPeak())}
+        };
+        for (String[] row : response) {
+            Text key = new Text(row[0]);
+            VBox.setMargin(key, new Insets(0, 0, 0, 10));
+            responseKeysVBox.getChildren().add(key);
+            responseValuesVBox.getChildren().add(new Text(row[1]));
+        }
+    }
+
+    /**
+     * Starts a metrics group: a bold title in the keys column and an empty line of the same height in the values column, so the rows
+     * of both columns stay aligned. Previous content of both columns is removed.
+     * @param keys {@link VBox} keys column
+     * @param values {@link VBox} values column
+     * @param text {@link String} group title
+     */
+    private static void addTitle(
+            final VBox keys,
+            final VBox values,
+            final String text) {
+
+        Text title = new Text(text);
+        title.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 14));
+        VBox.setMargin(title, new Insets(0, 0, 5, 0));
+        keys.getChildren().setAll(title);
+
+        Text spacer = new Text("");
+        spacer.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 14));
+        VBox.setMargin(spacer, new Insets(0, 0, 5, 0));
+        values.getChildren().setAll(spacer);
     }
 
     /**

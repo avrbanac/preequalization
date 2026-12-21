@@ -29,6 +29,11 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   within and half above their bound
 
 ### Changed
+- app window: resizable, opens at 1440 x 900 (was a fixed 1024 x 768), minimum 1024 x 768. The root layout was pinned to its preferred
+  size (min / max = USE_PREF_SIZE) and could not follow the window; now it fills it. Table columns share the table width; the metrics
+  panel scrolls in a small window instead of clipping
+- app: metrics panel shows the equalizer response summary (amplitude mean / slope / ripple p-p, group delay mean / slope / ripple p-p)
+  as a second group next to the key metrics
 - app: the tap chart draws the PHY bound as a red step line (steps at 0.5 us and 1.0 us converted to taps for the selected channel
   width) instead of the arbitrary -25 / -35 dB lines that stepped after 2 taps; the signature line shows the bound and "within" /
   "EXCEEDED by x dB"

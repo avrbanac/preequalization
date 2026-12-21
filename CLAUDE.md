@@ -61,7 +61,7 @@ app/  hr.avrbanac.docsis.app   (OpenJFX 17.0.21, FXML; 17 is the last line that 
 ├── TapBarChart                 StackedBarChart subclass (patches JavaFX's "negative" CSS class); red line = PHY bound per channel width
 ├── ICFRLineChart               ICFR plot, numeric MHz x-axis from getInChannelFrequencyResponseFrequencies (span = symbol rate)
 ├── TableCoefficient            table row POJO
-└── PreEqAppConfiguration       window size/title/resource paths (constants)
+└── PreEqAppConfiguration       window size (1440×900, min 1024×768, resizable), title, resource paths (constants)
 ```
 
 ### Data flow

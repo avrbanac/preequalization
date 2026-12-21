@@ -26,7 +26,9 @@ public class PreEqualizationApplication extends Application {
                 new Image(Objects.requireNonNull(PreEqualizationApplication.class.getResourceAsStream(ICON_64_FILE))));
         stage.setTitle(APP_TITLE);
         stage.setScene(scene);
-        stage.setResizable(false);
+        // resizable, with the original 1024 x 768 as the minimum (OpenJFX 17 handles size hints correctly on Linux / XWayland)
+        stage.setMinWidth(APP_MIN_WIDTH);
+        stage.setMinHeight(APP_MIN_HEIGHT);
         stage.show();
     }
 
