@@ -114,6 +114,84 @@ class PreEqDataTest {
     }
 
     /**
+     * Physics invariance test: every ratio metric must be independent of the CM's amplitude class (511 / 1023 / 2047 / 32767), of the
+     * normalization (main tap at full amplitude / total energy = amplitude^2) and of the 3- / 4-nibble encoding; only coefficient
+     * rounding differs. Reference: the same channel at amplitude 32767, 4-nibble (finest quantization). Tolerances: worst deviation
+     * measured at amplitude 511 plus margin. Metrics based on energies below the quantization floor are not comparable and are skipped:
+     * a 511 CM rounds to ~-48 dB of total noise, so pre-main metrics (PreMTTER, PPESR, PPTSR) are compared only when the reference
+     * PreMTTER is at least -40 dB, and the micro-reflection level only when it is at least -30 dBc. Energies: with total-energy
+     * normalization TTE must equal amplitude^2 within the exact rounding bound (sum of |v| + 0.25 over all coefficient values).
+     */
+    @Test
+    void testAmplitudeInvariance() {
+        for (TestChannel channel : TestBook.getInvarianceChannels()) {
+            double[] ref = invarianceMetrics(EchoChannelGenerator.fromChannelResponse(channel.getResponse(), 32767,
+                    EchoChannelGenerator.Normalization.TOTAL_ENERGY, EchoChannelGenerator.Encoding.FOUR_NIBBLE));
+            boolean preMainMeasurable = ref[3] >= -40d;
+            boolean echoMeasurable = ref[7] >= -30d;
+
+            for (int amplitude : new int[]{511, 1023, 2047, 32767}) {
+                for (EchoChannelGenerator.Normalization normalization : EchoChannelGenerator.Normalization.values()) {
+                    for (EchoChannelGenerator.Encoding encoding : EchoChannelGenerator.Encoding.values()) {
+                        if (encoding == EchoChannelGenerator.Encoding.THREE_NIBBLE && amplitude > 2047) continue;
+                        String preEqString = EchoChannelGenerator.fromChannelResponse(channel.getResponse(), amplitude, normalization,
+                                encoding);
+                        double[] v = invarianceMetrics(preEqString);
+                        String msg = channel + ", amplitude " + amplitude + ", " + normalization + ", " + encoding + ": ";
+
+                        Assertions.assertEquals(ref[0], v[0], 0.01d, msg + "MTC");
+                        Assertions.assertEquals(ref[1], v[1], 0.2d, msg + "MTR");
+                        Assertions.assertEquals(ref[2], v[2], 0.2d, msg + "NMTER");
+                        Assertions.assertEquals(ref[4], v[4], 0.2d, msg + "PostMTTER");
+                        if (preMainMeasurable) {
+                            Assertions.assertEquals(ref[3], v[3], 0.3d, msg + "PreMTTER");
+                            Assertions.assertEquals(ref[5], v[5], 0.3d, msg + "PPESR");
+                            Assertions.assertEquals(ref[6], v[6], 0.3d, msg + "PPTSR");
+                        }
+                        if (echoMeasurable) {
+                            Assertions.assertEquals(ref[7], v[7], 0.4d, msg + "micro-reflection level");
+                        }
+                        Assertions.assertEquals(ref[8], v[8], 0.02d, msg + "echo delay");
+                        Assertions.assertEquals(ref[9], v[9], 0.02d, msg + "amplitude slope");
+                        Assertions.assertEquals(ref[10], v[10], 0.1d, msg + "amplitude ripple");
+                        Assertions.assertEquals(ref[11], v[11], 0.5d, msg + "group delay mean");
+                        Assertions.assertEquals(ref[12], v[12], 0.5d, msg + "group delay slope");
+                        Assertions.assertEquals(ref[13], v[13], 6d, msg + "group delay ripple");
+
+                        PreEqData ped = new DefaultPreEqData(preEqString);
+                        Assertions.assertEquals(amplitude, ped.getMTNA(), msg + "MTNA");
+                        if (normalization == EchoChannelGenerator.Normalization.TOTAL_ENERGY) {
+                            // rounding each value v by delta (|delta| <= 0.5) changes the energy by 2 v delta + delta^2, so the exact
+                            // worst case is the sum of (|v| + 0.25) over all real and imaginary parts
+                            double roundingBound = 0d;
+                            for (Coefficient c : ped.getCoefficients()) {
+                                roundingBound += Math.abs(c.getReal()) + Math.abs(c.getImag()) + 0.5d;
+                            }
+                            Assertions.assertEquals((double) amplitude * amplitude, ped.getTTE(), roundingBound, msg + "TTE = amplitude^2");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Ratio metrics of a pre-eq string (6.4 MHz): MTC, MTR, NMTER, PreMTTER, PostMTTER, PPESR, PPTSR, micro-reflection level, echo delay
+     * (T), amplitude slope, amplitude ripple, group delay mean, group delay slope, group delay ripple.
+     */
+    private static double[] invarianceMetrics(final String preEqString) {
+        PreEqData ped = new DefaultPreEqData(preEqString);
+        PreEqAnalysis pea = new PreEqAnalysis(ped);
+        Signature signature = pea.getSignature(ChannelWidth.CW_US_6_4);
+        EchoEstimate echo = pea.getEchoEstimate(0, false);
+        PreEqResponseSummary summary = pea.getResponseSummary(ChannelWidth.CW_US_6_4);
+        return new double[]{ped.getMTC(), ped.getMTR(), ped.getNMTER(), ped.getPreMTTER(), ped.getPostMTTER(), ped.getPPESR(),
+                ped.getPPTSR(), signature.getMicroReflection(), echo.isPresent() ? echo.getDelay() : 0d, summary.getAmplitudeSlope(),
+                summary.getAmplitudeRipplePeakToPeak(), summary.getGroupDelayMean(), summary.getGroupDelaySlope(),
+                summary.getGroupDelayRipplePeakToPeak()};
+    }
+
+    /**
      * A clean pre-eq string (main tap only, as from a short reference plant, CM-GL-PNMP-V03 6.5.1) is valid: no "division by zero"
      * rejection, ratios at their limits, no echo (both TDR methods), signature at -100 dBc, good and within the PHY bound.
      */

@@ -27,6 +27,7 @@ public class TestBook {
     private static final List<TestMtna> mtnaTests = new ArrayList<>();
     private static final List<TestPhyBound> phyBounds = new ArrayList<>();
     private static final List<TestResponseSummary> responseSummaries = new ArrayList<>();
+    private static final List<TestChannel> invarianceChannels = new ArrayList<>();
 
     static {
         //****************************
@@ -280,6 +281,18 @@ public class TestBook {
                     PreEqResponseSummary::getGroupDelayRipplePeakToPeak, 0d, 1d));
         }
 
+        //*****************************************************************************************************************
+        // ALL AMPLITUDE / ENCODING INVARIANCE CHANNELS: each is generated at amplitudes 511 / 1023 / 2047 / 32767, with main-tap
+        // and total-energy normalization, 4- and 3-nibble encoding (3-nibble up to 2047). Ratio metrics must not depend on that.
+        //*****************************************************************************************************************
+        invarianceChannels.add(new TestChannel("echo 1.5 T -15 dB", echoResponse(1.5d, -15d, 0.7d)));
+        invarianceChannels.add(new TestChannel("echo 3.3 T -25 dB", echoResponse(3.3d, -25d, 2.1d)));
+        invarianceChannels.add(new TestChannel("echo 5.7 T -20 dB", echoResponse(5.7d, -20d, -1.2d)));
+        invarianceChannels.add(new TestChannel("tilt 3 dB per Rs + echo 2.4 T -20 dB",
+                f -> new Complex(Math.pow(10d, 3d * f / 20d)).multiply(echoResponse(2.4d, -20d, 0.3d).apply(f))));
+        invarianceChannels.add(new TestChannel("group delay slope 1.5 T per Rs",
+                f -> new Complex(Math.cos(-Math.PI * 1.5d * f * f), Math.sin(-Math.PI * 1.5d * f * f))));
+
         // echoes too close to the main tap to be located from T-spaced taps (must be reported as not resolved)
         double[] subSymbolDelays = {0.3d, 0.5d};
         for (double delay : subSymbolDelays) {
@@ -336,6 +349,30 @@ public class TestBook {
      */
     public static List<TestEcho> getEchoes() {
         return echoes;
+    }
+
+    /**
+     * Returns statically defined channels for the amplitude / encoding invariance test.
+     * @return {@link List} of {@link TestChannel} data
+     */
+    public static List<TestChannel> getInvarianceChannels() {
+        return invarianceChannels;
+    }
+
+    /**
+     * Frequency response of a channel with a single echo: H(f) = 1 + r e^(j (phase - 2 pi f delay)).
+     * @param delay double echo delay in symbol periods (T)
+     * @param levelDb double echo level in dB
+     * @param phase double echo phase in radians
+     * @return {@link java.util.function.DoubleFunction} H(f), f in units of the symbol rate
+     */
+    private static java.util.function.DoubleFunction<Complex> echoResponse(
+            final double delay,
+            final double levelDb,
+            final double phase) {
+
+        double r = Math.pow(10d, levelDb / 20d);
+        return f -> new Complex(1d + r * Math.cos(phase - 2 * Math.PI * f * delay), r * Math.sin(phase - 2 * Math.PI * f * delay));
     }
 
     /**
