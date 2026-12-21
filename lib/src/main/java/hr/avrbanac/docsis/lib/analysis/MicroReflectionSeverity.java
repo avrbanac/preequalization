@@ -38,10 +38,18 @@ public enum MicroReflectionSeverity {
         this.high = high;
     }
 
+    /**
+     * Returns numeric severity level (0 = good, 1 = marginal, 2 = bad).
+     * @return int severity level
+     */
     public int getLevel() {
         return level;
     }
 
+    /**
+     * Returns severity name as used in CableLabs PNM documents (e.g. "immediateActionRequired").
+     * @return {@link String} severity name
+     */
     public String getName() {
         return name;
     }

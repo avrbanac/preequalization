@@ -1,5 +1,6 @@
 package hr.avrbanac.docsis.app;
 
+import hr.avrbanac.docsis.lib.PreEqException;
 import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
 import hr.avrbanac.docsis.lib.analysis.EchoEstimate;
 import hr.avrbanac.docsis.lib.analysis.PreEqAnalysis;
@@ -7,7 +8,6 @@ import hr.avrbanac.docsis.lib.analysis.Signature;
 import hr.avrbanac.docsis.lib.struct.Coefficient;
 import hr.avrbanac.docsis.lib.struct.DefaultPreEqData;
 import hr.avrbanac.docsis.lib.struct.PreEqData;
-import hr.avrbanac.docsis.lib.util.ParsingUtility;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -23,7 +23,10 @@ import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
 import org.apache.commons.math3.util.Precision;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
+import java.util.Properties;
 
 /**
  * Main (the only) java FX controller addressed by java FXML; used for test application.
@@ -47,8 +50,35 @@ public class PreEqualizationController {
     private ICFRLineChart icfrLineChart;
     @FXML
     private Label signature;
+    @FXML
+    private Label versionLabel;
 
     private ChannelWidth channelWidth = ChannelWidth.CW_US_6_4;
+
+    /**
+     * Called by the FXML loader after the fields are injected: shows the application version from {@code app.properties}, which Maven
+     * fills with the project version at build time (see app/pom.xml), so the label can no longer go stale.
+     */
+    @FXML
+    public void initialize() {
+        versionLabel.setText("Current version: v" + readVersion());
+    }
+
+    /**
+     * Reads the application version from the filtered {@code app.properties} resource.
+     * @return {@link String} version, or "unknown" if the resource is missing or was not filtered (e.g. built without Maven)
+     */
+    private static String readVersion() {
+        try (InputStream in = PreEqualizationController.class.getResourceAsStream(PreEqAppConfiguration.APP_PROPERTIES_FILE)) {
+            if (in == null) return "unknown";
+            Properties properties = new Properties();
+            properties.load(in);
+            String version = properties.getProperty(PreEqAppConfiguration.APP_VERSION_KEY, "unknown");
+            return version.startsWith("${") ? "unknown" : version;
+        } catch (IOException e) {
+            return "unknown";
+        }
+    }
 
     /**
      * Plotting for this app happens only after pre-eq string has been provided. That is why it is safe to apply lookup inline styling to
@@ -57,20 +87,49 @@ public class PreEqualizationController {
     public void onCalculateClick() {
         String inputString = preEqStringInput.getText();
         channelWidth = ChannelWidth.valueOf(channelWidthGroup.getSelectedToggle().getUserData().toString());
-        if (ParsingUtility.isPreEqStringValid(inputString, DefaultPreEqData.INPUT_STRING_LENGTH)) {
-            PreEqData preEqData = new DefaultPreEqData(inputString);
+
+        // everything is calculated before the UI is touched, so a failure can never leave results of a previous string on screen
+        PreEqData preEqData;
+        EchoEstimate echo;
+        double[] icfrMagnitude;
+        double[] icfrFrequencies;
+        Signature preEqSignature;
+        try {
+            preEqData = new DefaultPreEqData(inputString);
             PreEqAnalysis preEqAnalysis = new PreEqAnalysis(preEqData);
-
-            coefficientTable.setItems(getTableCoefficients(preEqData));
-            addMetricsToVBoxes(preEqData, preEqAnalysis.getEchoEstimate(2, false));
-
-            tapsBarChart.setBarChartData(preEqData);
-            icfrLineChart.setICFRData(preEqAnalysis.getInChannelFrequencyResponseMagnitude(), channelWidth.getValue());
-
-            addMRSeverity(preEqAnalysis);
-        } else {
-            preEqStringInput.clear();
+            echo = preEqAnalysis.getEchoEstimate(2, false);
+            icfrMagnitude = preEqAnalysis.getInChannelFrequencyResponseMagnitude();
+            icfrFrequencies = preEqAnalysis.getInChannelFrequencyResponseFrequencies(channelWidth);
+            preEqSignature = preEqAnalysis.getSignature(channelWidth);
+        } catch (PreEqException e) {
+            showError(e.getMessage());
+            return;
         }
+
+        coefficientTable.setItems(getTableCoefficients(preEqData));
+        addMetricsToVBoxes(preEqData, echo);
+
+        tapsBarChart.setBarChartData(preEqData);
+        icfrLineChart.setICFRData(icfrMagnitude, icfrFrequencies);
+
+        addMRSeverity(preEqSignature);
+    }
+
+    /**
+     * Clears all results (table, metrics, charts) and shows the error message in the signature label. The input field is kept, so the
+     * user can see and correct the string.
+     * @param message {@link String} error message to show
+     */
+    private void showError(final String message) {
+        coefficientTable.setItems(FXCollections.observableArrayList());
+        leftTextVBox.getChildren().clear();
+        rightTextVBox.getChildren().clear();
+        tapsBarChart.getData().clear();
+        icfrLineChart.getData().clear();
+
+        signature.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 12));
+        signature.setTextFill(Color.DARKRED);
+        signature.setText("Invalid pre-eq string: " + message);
     }
 
     /**
@@ -154,10 +213,9 @@ public class PreEqualizationController {
 
     /**
      * Helper method to deal with MR and severity label.
-     * @param preEqAnalysis {@link PreEqAnalysis} needed as severity data
+     * @param preEqSignature {@link Signature} calculated for the current string and channel width
      */
-    private void addMRSeverity(final PreEqAnalysis preEqAnalysis) {
-        Signature preEqSignature = preEqAnalysis.getSignature(channelWidth);
+    private void addMRSeverity(final Signature preEqSignature) {
         int severity = preEqSignature.getMicroReflectionSeverity().getLevel();
         signature.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 12));
         signature.setTextFill(calculateSeverityColor(severity));

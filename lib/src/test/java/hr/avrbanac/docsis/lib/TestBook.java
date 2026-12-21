@@ -19,6 +19,9 @@ public class TestBook {
     private static final List<TestEcho> echoes = new ArrayList<>();
     private static final List<TestEcho> longEchoes = new ArrayList<>();
     private static final List<TestEcho> subSymbolEchoes = new ArrayList<>();
+    private static final List<TestRatioLimit> ratioLimits = new ArrayList<>();
+    private static final List<String> fftLayoutStrings = new ArrayList<>();
+    private static final List<TestMtna> mtnaTests = new ArrayList<>();
 
     static {
         //****************************
@@ -39,7 +42,8 @@ public class TestBook {
                         -0.5617d, -0.5845d, -0.7247d, -0.7140d, -0.6001d, -0.6557d, -0.6870d, -0.6488d,
                         -0.2410d, -0.2443d, -0.1699d, -0.0415d, 0.0545d, -0.0124d, 0.4373d, 0.2381d})
                 // delay 198.0 ns = 1.014 T (v0.5.0 echo estimate); before v0.5.0 the coarse ICFR peak method reported 0
-                .setSignature(-19.339d, "highMonitoringFrequency", 198.0d)
+                // MR -19.205 since v0.5.1 (256-point zero-padded FFT); -19.339 with the undersampled 32-point ripple before
+                .setSignature(-19.205d, "highMonitoringFrequency", 198.0d)
                 .build());
 
         // Default string of the test app (preeq-view.fxml): MTNA 511 CM, strong echo between taps 10 and 11 (~2.6 T after the main
@@ -55,7 +59,8 @@ public class TestBook {
                         -2.3057d, -2.3728d, -2.044d, -1.4109d, -0.5198d, 0.627d, 1.8216d, 2.2687d,
                         1.6623d, 0.4953d, -0.7458d, -1.8261d, -2.5356d, -2.8753d, -2.7852d, -2.2839d,
                         -1.328d, -0.1983d, 1.045d, 2.0591d, 2.2617d, 1.6123d, 0.4746d, -0.544d})
-                .setSignature(-10.82d, "immediateActionRequired", 511.2d)
+                // MR -10.745 since v0.5.1 (256-point zero-padded FFT); -10.82 before
+                .setSignature(-10.745d, "immediateActionRequired", 511.2d)
                 .build());
 
 
@@ -131,8 +136,8 @@ public class TestBook {
 
         //******************************************************************************************************************
         // ALL GROUND-TRUTH ECHO TESTS (EchoChannelGenerator: single echo, main tap 8, amplitude 2047). Levels avoid the
-        // CableLabs severity thresholds (-18 / -25 dBc, CM-GL-PNMP-V03 6.7.2). Long delays (>= 7.5 T) are only used for the delay
-        // test: their MR level reads ~1.3 dB low (open question, see docs/references).
+        // CableLabs severity thresholds (-18 / -25 dBc, CM-GL-PNMP-V03 6.7.2). Long delays (>= 7.5 T) have no expected severity; their
+        // MR level is checked since v0.5.1 (before, the 32-point ICFR undersampled their ripple and the level read up to ~1.9 dB low).
         //******************************************************************************************************************
         double[] delays = {0.9d, 1d, 1.1d, 1.25d, 1.5d, 1.75d, 2d, 2.4d, 3d, 3.3d, 4.6d, 5d, 5.7d};
         double[] phases = {0d, 2.1d, -1.2d};
@@ -150,6 +155,44 @@ public class TestBook {
                 longEchoes.add(new TestEcho(delay, -30d, phase, null));
             }
         }
+        //*********************************************************************************************************************
+        // ALL dB RATIO EDGE CASES (zero energy on one or both sides; values limited to +-100 dB, 0 dB if both sides are zero):
+        // synthetic strings, main tap 8 = 0x07ff, other taps as listed (0x0010 = 16, 0x0020 = 32 real part)
+        //*********************************************************************************************************************
+        ratioLimits.add(new TestRatioLimit("no pre-main energy",
+                synthetic(new int[]{8, 9, 11}, new String[]{"07ff0000", "00200000", "00100000"}), -100d, -100d, -100d));
+        ratioLimits.add(new TestRatioLimit("tap 9 empty, pre and post energy equal",
+                synthetic(new int[]{7, 8, 11}, new String[]{"00100000", "07ff0000", "00100000"}), 0d, null, 100d));
+        ratioLimits.add(new TestRatioLimit("taps 7 and 9 empty",
+                synthetic(new int[]{5, 8, 11}, new String[]{"00100000", "07ff0000", "00100000"}), 0d, null, 0d));
+
+        //*****************************************************************************************************************
+        // ALL FFT LAYOUT TESTS: both FFT input layouts must give the same ICFR magnitude (a shift of the taps in the FFT input
+        // only adds a linear phase). Main taps 6 and 13 matter: MAIN_TAP_MIDDLE used to be correct only for main tap 8.
+        //*****************************************************************************************************************
+        preEqTests.forEach(test -> fftLayoutStrings.add(test.getPreEqString()));
+        fftLayoutStrings.add(EchoChannelGenerator.singleEcho(2.4d, -18d, 1.1d, 6, 2047));
+        fftLayoutStrings.add(EchoChannelGenerator.singleEcho(3.3d, -22d, -0.7d, 13, 2047));
+        fftLayoutStrings.add(EchoChannelGenerator.singleEcho(1.6d, -15d, 0.4d, 8, 511));
+
+        //*****************************************************************************************************************
+        // ALL MTNA TESTS: strings generated with a known CM amplitude (2^n - 1, 511 ... 32767; CM-GL-PNMP-V03 Table 3 lists
+        // 511 / 1023 / 2047, 32767 is seen in the field). Both normalizations: main tap at full amplitude (total energy above
+        // amplitude^2) and total energy = amplitude^2 (main tap below amplitude, as in the real-world strings).
+        //*****************************************************************************************************************
+        int[] amplitudes = {511, 1023, 2047, 4095, 8191, 16383, 32767};
+        double[] mtnaEchoLevels = {-30d, -20d, -15d, -10d};
+        for (int amplitude : amplitudes) {
+            for (EchoChannelGenerator.Normalization normalization : EchoChannelGenerator.Normalization.values()) {
+                for (double level : mtnaEchoLevels) {
+                    mtnaTests.add(new TestMtna(
+                            "amplitude " + amplitude + ", " + normalization + ", echo " + level + " dB",
+                            EchoChannelGenerator.singleEcho(2.4d, level, 0.7d, 8, amplitude, normalization),
+                            amplitude));
+                }
+            }
+        }
+
         // echoes too close to the main tap to be located from T-spaced taps (must be reported as not resolved)
         double[] subSymbolDelays = {0.3d, 0.5d};
         for (double delay : subSymbolDelays) {
@@ -206,6 +249,52 @@ public class TestBook {
      */
     public static List<TestEcho> getEchoes() {
         return echoes;
+    }
+
+    /**
+     * Returns statically defined MTNA test data.
+     * @return {@link List} of {@link TestMtna} data
+     */
+    public static List<TestMtna> getMtnaTests() {
+        return mtnaTests;
+    }
+
+    /**
+     * Returns pre-eq strings used to compare the two FFT input layouts.
+     * @return {@link List} of pre-eq strings
+     */
+    public static List<String> getFftLayoutStrings() {
+        return fftLayoutStrings;
+    }
+
+    /**
+     * Returns statically defined dB ratio metric edge cases.
+     * @return {@link List} of {@link TestRatioLimit} data
+     */
+    public static List<TestRatioLimit> getRatioLimits() {
+        return ratioLimits;
+    }
+
+    /**
+     * Builds a synthetic 24-tap pre-eq string (main tap 8) with the given taps set and all other taps zero.
+     * @param tapIndices int array of tap indices (not array indices)
+     * @param tapValues {@link String} array of 8 hex chars per tap (real, imaginary)
+     * @return {@link String} 200 hex chars pre-eq string
+     */
+    private static String synthetic(
+            final int[] tapIndices,
+            final String[] tapValues) {
+
+        StringBuilder sb = new StringBuilder("08011800");
+        for (int tap = 1; tap <= 24; tap++) {
+            String value = "00000000";
+            for (int i = 0; i < tapIndices.length; i++) {
+                if (tapIndices[i] == tap) value = tapValues[i];
+            }
+            sb.append(value);
+        }
+
+        return sb.toString();
     }
 
     /**

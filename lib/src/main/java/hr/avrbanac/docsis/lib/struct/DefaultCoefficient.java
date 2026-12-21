@@ -11,9 +11,9 @@ import hr.avrbanac.docsis.lib.PreEqException;
  * </p>
  * <hr>
  *
- * <h3>
+ * <h2>
  * Problem with different representations
- * </h3>
+ * </h2>
  * <strong>DEPRECATED:</strong>
  * <p>
  * Amongst different CM vendors, the representation of coefficients differ. There are variations in maximum amplitude (511, 1023, 2047), as
@@ -75,6 +75,14 @@ public class DefaultCoefficient implements Coefficient {
      */
     private final long energy;
 
+    /**
+     * Creates coefficient from its 4 raw bytes (real: 2 bytes, imaginary: 2 bytes).
+     * @param bytes byte array of exactly 4 bytes
+     * @param index int tap index (not an array index)
+     * @param use3NibbleEncoding boolean true for 3-nibble, false for 4-nibble 2's complement decoding
+     * @throws hr.avrbanac.docsis.lib.PreEqException {@link hr.avrbanac.docsis.lib.PreEqException#COEFFICIENT_MISMATCH_BYTE_SIZE} if
+     * the array is not 4 bytes long
+     */
     public DefaultCoefficient(
             final byte[] bytes,
             final int index,

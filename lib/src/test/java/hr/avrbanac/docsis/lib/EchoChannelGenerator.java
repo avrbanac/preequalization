@@ -38,6 +38,21 @@ public final class EchoChannelGenerator {
     private EchoChannelGenerator() { }
 
     /**
+     * How the equalizer coefficients are scaled to the integer amplitude of the CM.
+     */
+    public enum Normalization {
+        /**
+         * The main tap gets exactly the given amplitude; the total tap energy is then larger than amplitude^2.
+         */
+        MAIN_TAP,
+        /**
+         * The total tap energy equals amplitude^2 and the main tap is smaller than the amplitude (main tap compression, MTC). This is
+         * what the real-world TestBook strings show (TTE = 2047^2 and ~512^2 with main taps 2039 and 494).
+         */
+        TOTAL_ENERGY
+    }
+
+    /**
      * Creates pre-eq string for a channel with a single echo, main tap 8 and main tap amplitude 2047.
      * @param echoDelay double echo delay in symbol periods (T)
      * @param echoLevelDb double echo level relative to main signal in dB (e.g. -20)
@@ -68,6 +83,27 @@ public final class EchoChannelGenerator {
             final int mainTapIndex,
             final int mainTapAmplitude) {
 
+        return singleEcho(echoDelay, echoLevelDb, echoPhase, mainTapIndex, mainTapAmplitude, Normalization.MAIN_TAP);
+    }
+
+    /**
+     * Creates pre-eq string for a channel with a single echo and the given coefficient normalization.
+     * @param echoDelay double echo delay in symbol periods (T)
+     * @param echoLevelDb double echo level relative to main signal in dB (e.g. -20)
+     * @param echoPhase double echo phase in radians
+     * @param mainTapIndex int main tap index (not an array index)
+     * @param amplitude int nominal amplitude of the CM (e.g. 511, 1023, 2047, 32767)
+     * @param normalization {@link Normalization} how the coefficients are scaled to the amplitude
+     * @return {@link String} 200 hex chars pre-eq string
+     */
+    public static String singleEcho(
+            final double echoDelay,
+            final double echoLevelDb,
+            final double echoPhase,
+            final int mainTapIndex,
+            final int amplitude,
+            final Normalization normalization) {
+
         Complex echo = ComplexUtils.polar2Complex(Math.pow(10, echoLevelDb / 20), echoPhase);
         int channelLength = CHANNEL_END - CHANNEL_START;
         Complex[] channel = new Complex[channelLength];
@@ -77,7 +113,18 @@ public final class EchoChannelGenerator {
         }
 
         Complex[] taps = solveEqualizer(channel, mainTapIndex - 1);
-        Complex norm = new Complex(mainTapAmplitude).divide(taps[mainTapIndex - 1]);
+        Complex mainTap = taps[mainTapIndex - 1];
+        Complex norm;
+        if (normalization == Normalization.TOTAL_ENERGY) {
+            double energy = 0d;
+            for (Complex tap : taps) {
+                energy += tap.abs() * tap.abs();
+            }
+            // scale to total energy amplitude^2 and rotate so that the main tap is real and positive
+            norm = new Complex(amplitude / Math.sqrt(energy)).multiply(mainTap.conjugate().divide(mainTap.abs()));
+        } else {
+            norm = new Complex(amplitude).divide(mainTap);
+        }
 
         StringBuilder sb = new StringBuilder(String.format("%02x01%02x00", mainTapIndex, TAP_COUNT));
         for (Complex tap : taps) {

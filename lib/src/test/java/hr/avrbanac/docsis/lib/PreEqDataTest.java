@@ -3,6 +3,7 @@ package hr.avrbanac.docsis.lib;
 import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
 import hr.avrbanac.docsis.lib.analysis.EchoEstimate;
 import hr.avrbanac.docsis.lib.analysis.PreEqAnalysis;
+import hr.avrbanac.docsis.lib.analysis.PreEqFFTInputFormat;
 import hr.avrbanac.docsis.lib.analysis.Signature;
 import hr.avrbanac.docsis.lib.analysis.TdrMethod;
 import hr.avrbanac.docsis.lib.struct.Coefficient;
@@ -17,7 +18,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Main test class for pre-eq lib. This classes method will use {@link TestBook} with wrapped data to iterate it and run tests with all
@@ -52,16 +55,130 @@ class PreEqDataTest {
 
     /**
      * Ground-truth test: micro-reflection level and severity calculated from a synthetic single-echo pre-eq string must match the echo
-     * level the string was generated from (within 0.5 dB).
+     * level the string was generated from (within 0.35 dB, 0.9 - 15 T). Severity is checked where the test book defines one.
      */
     @Test
     void testEchoMicroReflection() {
-        TestBook.getEchoes().forEach(testEcho -> {
+        List<TestEcho> allEchoes = new ArrayList<>(TestBook.getEchoes());
+        allEchoes.addAll(TestBook.getLongEchoes());
+        allEchoes.forEach(testEcho -> {
             PreEqData ped = new DefaultPreEqData(testEcho.toPreEqString());
             Signature signature = new PreEqAnalysis(ped).getSignature(ChannelWidth.CW_US_6_4);
-            Assertions.assertEquals(testEcho.getLevelDb(), signature.getMicroReflection(), 0.5d, testEcho.toString());
-            Assertions.assertEquals(testEcho.getExpectedSeverity(), signature.getMicroReflectionSeverity().getName(), testEcho.toString());
+            Assertions.assertEquals(testEcho.getLevelDb(), signature.getMicroReflection(), 0.35d, testEcho.toString());
+            if (testEcho.getExpectedSeverity() != null) {
+                Assertions.assertEquals(testEcho.getExpectedSeverity(), signature.getMicroReflectionSeverity().getName(),
+                        testEcho.toString());
+            }
         });
+    }
+
+    /**
+     * Ground-truth test for the ICFR frequency axis: the taps are T-spaced, so the ICFR spans one symbol rate Rs, centered at 0, and an
+     * echo of delay tau (in T) must give ripple peaks exactly Rs / tau MHz apart (within 1 %). Only peaks inside the flat part of the band
+     * (|f| &lt;= (1 - roll-off) / 2 * Rs) are used: for fractional delays the sampled roll-off aliases and distorts the ripple near the
+     * band edges by ~2 %. Peaks are refined with {@link MathUtility#parabolicPeak} (evenly spaced points). Checked for both channel
+     * widths on the 256-point ICFR of every -15 dB ground-truth echo of at least 3 T.
+     */
+    @Test
+    void testIcfrFrequencies() {
+        List<TestEcho> allEchoes = new ArrayList<>(TestBook.getEchoes());
+        allEchoes.addAll(TestBook.getLongEchoes());
+        allEchoes.stream().filter(e -> e.getDelay() >= 3d && e.getLevelDb() == -15d).forEach(testEcho -> {
+            PreEqAnalysis pea = new PreEqAnalysis(new DefaultPreEqData(testEcho.toPreEqString()));
+            double[] magnitude = pea.getInChannelFrequencyResponseMagnitude(256);
+            for (ChannelWidth channelWidth : ChannelWidth.values()) {
+                double symRate = channelWidth.getSymRate();
+                double[] frequencies = pea.getInChannelFrequencyResponseFrequencies(channelWidth, 256);
+                Assertions.assertEquals(-symRate / 2, frequencies[0], 1e-9, "first point");
+                Assertions.assertEquals(0d, frequencies[128], 1e-9, "channel center");
+                Assertions.assertEquals(symRate / 256, frequencies[1] - frequencies[0], 1e-9, "spacing");
+
+                double flatBandEdge = (1d - 0.25d) / 2d * symRate;
+                double spacing = frequencies[1] - frequencies[0];
+                List<Double> peaks = new ArrayList<>();
+                for (int k = 1; k < magnitude.length - 1; k++) {
+                    if (magnitude[k] > magnitude[k - 1] && magnitude[k] >= magnitude[k + 1] && Math.abs(frequencies[k]) <= flatBandEdge) {
+                        double refined = MathUtility.parabolicPeak(k, magnitude[k - 1], magnitude[k], magnitude[k + 1]);
+                        peaks.add(frequencies[0] + refined * spacing);
+                    }
+                }
+                Assertions.assertTrue(peaks.size() >= 2, testEcho + " needs at least two ripple peaks: " + peaks);
+                double period = (peaks.get(peaks.size() - 1) - peaks.get(0)) / (peaks.size() - 1);
+                double expected = symRate / testEcho.getDelay();
+                Assertions.assertEquals(expected, period, 0.01d * expected, testEcho + " " + channelWidth + " peaks " + peaks);
+            }
+        });
+    }
+
+    /**
+     * Ground-truth test: MTNA (main tap nominal amplitude) must equal the CM amplitude the string was generated with, for main-tap and
+     * total-energy normalization and echoes up to -10 dB; MTNE must be its square.
+     */
+    @Test
+    void testMtna() {
+        TestBook.getMtnaTests().forEach(testMtna -> {
+            PreEqData ped = new DefaultPreEqData(testMtna.getPreEqString());
+            Assertions.assertEquals(testMtna.getExpectedMtna(), ped.getMTNA(), testMtna.getDescription());
+            Assertions.assertEquals(testMtna.getExpectedMtna() * testMtna.getExpectedMtna(), ped.getMTNE(), testMtna.getDescription());
+        });
+    }
+
+    /**
+     * Both FFT input layouts must give the same ICFR magnitude, in the same point order, for the default and a zero-padded size: the
+     * position of the taps in the FFT input only adds a linear phase (CM-GL-PNMP-V03 6.5.2 places the main tap at input 16 of 32).
+     */
+    @Test
+    void testFftLayoutsEquivalent() {
+        TestBook.getFftLayoutStrings().forEach(preEqString -> {
+            PreEqData ped = new DefaultPreEqData(preEqString);
+            PreEqAnalysis firstTap = new PreEqAnalysis(ped, PreEqFFTInputFormat.FIRST_TAP_FIRST_POINT);
+            PreEqAnalysis mainMiddle = new PreEqAnalysis(ped, PreEqFFTInputFormat.MAIN_TAP_MIDDLE);
+            String msg = "main tap " + ped.getMainTapIndex() + ": " + preEqString;
+            int size = Math.max(firstTap.getFFTSize(), mainMiddle.getFFTSize());
+            for (int points : new int[]{size, 256}) {
+                Assertions.assertArrayEquals(
+                        firstTap.getInChannelFrequencyResponseMagnitude(points),
+                        mainMiddle.getInChannelFrequencyResponseMagnitude(points),
+                        1e-9,
+                        msg + " (" + points + " points)");
+            }
+        });
+    }
+
+    /**
+     * dB ratio metrics must never be infinite or NaN: zero energy on one side is limited to +-100 dB, on both sides it is 0 dB.
+     */
+    @Test
+    void testRatioLimits() {
+        TestBook.getRatioLimits().forEach(testLimit -> {
+            PreEqData ped = new DefaultPreEqData(testLimit.getPreEqString());
+            String msg = testLimit.getDescription();
+            for (double value : new double[]{ped.getMTC(), ped.getMTR(), ped.getNMTER(), ped.getPreMTTER(), ped.getPostMTTER(),
+                    ped.getPPESR(), ped.getPPTSR()}) {
+                Assertions.assertTrue(Double.isFinite(value), msg + ": " + value);
+            }
+            if (testLimit.getExpectedPPESR() != null) {
+                Assertions.assertEquals(testLimit.getExpectedPPESR(), ped.getPPESR(), 1e-9, msg + " PPESR");
+            }
+            if (testLimit.getExpectedPreMTTER() != null) {
+                Assertions.assertEquals(testLimit.getExpectedPreMTTER(), ped.getPreMTTER(), 1e-9, msg + " PreMTTER");
+            }
+            if (testLimit.getExpectedPPTSR() != null) {
+                Assertions.assertEquals(testLimit.getExpectedPPTSR(), ped.getPPTSR(), 1e-9, msg + " PPTSR");
+            }
+        });
+    }
+
+    /**
+     * Every {@link PreEqException.ErrorClass} must have its own error code, so callers can tell errors apart by code.
+     */
+    @Test
+    void testErrorCodesUnique() {
+        Set<Integer> codes = new HashSet<>();
+        for (PreEqException.ErrorClass errorClass : PreEqException.ErrorClass.values()) {
+            Assertions.assertTrue(codes.add(errorClass.getErrorCode()),
+                    "duplicate error code " + errorClass.getErrorCode() + " (" + errorClass + ")");
+        }
     }
 
     /**

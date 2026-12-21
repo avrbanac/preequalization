@@ -20,12 +20,13 @@ cd app && mvn clean javafx:run    # run the JavaFX test app (lib must be install
 ```
 
 - The app needs the JavaFX runtime. Use `javafx:run`; launching `PreEqualizationApplication` directly from the IDE fails unless the JavaFX SDK modules are passed as VM options (see `app/README.md`).
-- No surefire version is pinned. JUnit 5 tests run only with Maven 3.9+ defaults. With older Maven (surefire 2.12.x), the tests are silently skipped.
-- `junit-jupiter-engine` is declared without `<scope>test</scope>` in `lib/pom.xml`, so it leaks onto the compile classpath of `lib` and `app`.
+- Surefire is pinned to 3.5.4 in the root `pluginManagement` (older Maven defaults to surefire 2.12.x, which silently skips JUnit 5 tests). JUnit is test-scoped.
+- Javadoc lint is clean for both modules: `mvn -pl lib javadoc:javadoc -Ddoclint=all` must report no warnings or errors. Class-level Javadoc headings start at `<h2>` (JDK 17 doclint rejects `<h3>`).
 
 ## Versioning & changelog
 
 - The version is hardcoded in **four places** and must be bumped together: root `pom.xml`, `lib/pom.xml` (parent), `app/pom.xml` (parent **and** the `lib` dependency version). `${revision}` was removed in v0.3.1 because it caused build problems.
+- The app's version label comes from `app/src/main/resources/app.properties`, filtered by Maven (`${project.version}`); never hardcode it.
 - Every change gets an entry in `CHANGELOG.md` (Keep a Changelog style; sections Added / Fixed / Removed / Tested). The entry goes under a new `## vX.Y.Z @avrbanac` header, and lib and app share one changelog.
 - The open roadmap item is in `## Unreleased / TODO`: the correlation algorithm (convolution of IFFT with ICFR). `CorrelationBond` exists for it but is not used yet.
 
@@ -46,7 +47,7 @@ lib/  hr.avrbanac.docsis.lib
 │   ├── Signature           micro-reflection level (ICFR ripple, PNMP App. IV), severity, delay (from EchoEstimate)
 │   ├── ChannelWidth        CW_US_3_2 / CW_US_6_4 (symbol rate, period, max delay), VoP=0.87, c
 │   ├── MicroReflectionSeverity(+Threshold)  GOOD/MARGINAL/BAD × LOW/MEDIUM(CableLabs)/HIGH
-│   ├── PreEqFFTInputFormat FIRST_TAP_FIRST_POINT (used, rotation 2) vs MAIN_TAP_MIDDLE
+│   ├── PreEqFFTInputFormat FIRST_TAP_FIRST_POINT (default) / MAIN_TAP_MIDDLE (PNMP 6.5.2); same magnitude, output half-swapped
 │   └── CorrelationBond     placeholder for future correlation work
 └── util/
     ├── MathUtility         parabolicPeak (PNMP 6.6.4, evenly spaced points only), bandLimitedValue / sinc, FFT size, TDR speed factor
@@ -56,7 +57,7 @@ app/  hr.avrbanac.docsis.app   (OpenJFX 17.0.21, FXML; 17 is the last line that 
 ├── PreEqualizationApplication  entry point; loads /views/preeq-view.fxml
 ├── PreEqualizationController   single controller; onCalculateClick() drives everything
 ├── TapBarChart                 StackedBarChart subclass patching JavaFX's broken "negative" CSS class
-├── ICFRLineChart               ICFR plot with MHz x-axis
+├── ICFRLineChart               ICFR plot, numeric MHz x-axis from getInChannelFrequencyResponseFrequencies (span = symbol rate)
 ├── TableCoefficient            table row POJO
 └── PreEqAppConfiguration       window size/title/resource paths (constants)
 ```
@@ -72,12 +73,13 @@ Energy values are `long`: MTE, MTNA, MTNE, preMTE, postMTE, TTE. Ratio values ar
 
 - **Tap index vs array index**: `getMainTapIndex()` and `Coefficient.getIndex()` are 1-based tap numbers. Use `index - 1` to access the list. Getting this wrong is the most common source of off-by-one bugs here.
 - **Nibble encoding** is decided once per string in `DefaultPreEqData.is3NibbleEncoding`. A string uses 3-nibble decoding only if no coefficient's leading nibble is set; otherwise it uses 4-nibble decoding (CableLabs CM-GL-PNMP-V03 §6.2). The mask `0xF0` is applied to the upper byte of each value; until v0.4.1 it was `0xF000` against a sign-extended `byte`, which misread MTNA-32767 strings.
-- **MTNA** (`calculateMTNA`) is empirical. It searches 2ⁿ−1 values from 511 upward within 0.05% of √TTE and falls back to the old ceil-log2 formula. Javadoc explains why.
+- **MTNA** (`calculateMTNA`) is the amplitude class 2ⁿ−1 nearest to √TTE on a log scale (n = round(log₂ √TTE), clamped to 9..15, i.e. 511..32767). Until v0.5.1 it rounded *up*, so √TTE just above 2ⁿ jumped a class (×2, 6 dB). MTNA scales the ICFR level and the nominal tap ratios; MTR/MTC and the other ratios don't use it. `EchoChannelGenerator.Normalization` builds strings for both CM conventions (main tap at full amplitude / total energy = amplitude²).
 - `DefaultPreEqData` throws on division-by-zero cases (postMTE == 0). Main tap index must be 2..23 (`MAIN_TAP_INDEX_OUT_OF_RANGE`), because PPTSR and the pre/post metrics need taps on both sides. All non-`PreEqException` errors are wrapped into `PreEqException`.
 - The `PreEqException` constants are **shared singleton instances** with a fixed stack trace. Don't rely on their stack traces. Add new error types as an `ErrorClass` entry plus a static constant.
 - **Echo delay / TDR** (v0.5.0): delays are in symbol periods T inside `EchoEstimate`; distance = delay × c × 0.87 / symRate / 2 (round trip, PNMP 6.6.2). Echoes estimated below 0.9 T are `resolved = false` with a nominal 1 T delay; show them as an upper bound. Measured accuracy of `BAND_LIMITED` (ground-truth tests): ≤ 0.12 T for 0.9–1.5 T, ≤ 0.08 T beyond. Never interpolate unevenly spaced points with `parabolicPeak` (that was the pre-0.5.0 TDR bug).
-- `Signature` delay comes from `getEchoEstimate(0, false)`; the micro-reflection level comes from the ICFR peak-to-peak ripple.
-- The code style keeps `final` on all parameters and locals where possible. Constructor parameters go one per line. Every public method and class gets full Javadoc; use `{@inheritDoc}` on impls. A javadoc-lint clean state was reached in v0.3.5, so keep it clean.
+- **ICFR frequency axis**: T-spaced taps span one **symbol rate** (±2.56 MHz in a 6.4 MHz channel), not the channel width; point k is at (k − N/2)·Rs/N (`getInChannelFrequencyResponseFrequencies`). An echo of τ T gives a ripple period of Rs/τ.
+- `Signature` delay comes from `getEchoEstimate(0, false)`; the micro-reflection level comes from the peak-to-peak ripple of a zero-padded **256-point** ICFR (`getInChannelFrequencyResponseMagnitude(256)`). The default 32-point ICFR (app chart, `TestBook` arrays) undersamples the ripple of echoes beyond a few T, so never derive levels from it.
+- The code style keeps `final` on all parameters and locals where possible. Constructor parameters go one per line. Every public method and class gets full Javadoc; use `{@inheritDoc}` on impls. Javadoc lint is clean again since v0.5.1 (see Build & run); keep it that way.
 - Line width is about 140 characters.
 - The logging API is SLF4J, backed by log4j2 (`log4j2.xml` in main, `log4j2-test.xml` with a bare `%msg%n` pattern for tests).
 
@@ -86,7 +88,9 @@ Energy values are `long`: MTE, MTNA, MTNE, preMTE, postMTE, TTE. Ratio values ar
 All lib tests live in `PreEqDataTest` and are **data-driven from `TestBook`**. `TestBook` is a static registry of:
 - `TestPreEqStructure` (built with a Builder): input string, expected header, long metrics, dB metrics rounded to 3 decimals, TDR rounded to 2, the full 32-point ICFR array rounded to 4, and the signature (MR rounded to 3, severity name, delay),
 - `TestCoefficientStructure`: raw bytes → expected real/imag,
-- `TestParabolicInterpolation`: three points → expected x (tests V1 only; TDR tests use V2).
+- `TestParabolicInterpolation`: three evenly spaced points → expected x of `MathUtility.parabolicPeak` (CableLabs example 9.8125).
+- `TestPreEqDecoding`, `TestPreEqError`: 3/4-nibble decoding cases and invalid strings → expected `ErrorClass`.
+- `TestEcho`: ground-truth echoes for `EchoChannelGenerator` (MR level / severity, echo delay, sub-symbol echoes).
 
 To add coverage, add a new entry to `TestBook` instead of writing a new test method.
 

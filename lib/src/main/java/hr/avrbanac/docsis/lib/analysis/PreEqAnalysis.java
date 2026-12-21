@@ -18,9 +18,16 @@ public class PreEqAnalysis {
     // Constants defined for FFT analysis (forward direction: from time domain to frequency domain)
     private static final TransformType TRANSFORM_TYPE = TransformType.FORWARD;
     private static final DftNormalization DFT_NORMALIZATION = DftNormalization.STANDARD;
-    private static final PreEqFFTInputFormat PRE_EQ_FFT_INPUT_FORMAT = PreEqFFTInputFormat.FIRST_TAP_FIRST_POINT;
+    private static final PreEqFFTInputFormat DEFAULT_FFT_INPUT_FORMAT = PreEqFFTInputFormat.FIRST_TAP_FIRST_POINT;
     private static final int MIN_FFT_INPUT_SIZE = 8;
     private static final int MAX_FFT_INPUT_SIZE = 128;
+    /**
+     * Zero-padded FFT size used for the micro-reflection level of the {@link Signature}. The level comes from the peak-to-peak ripple of
+     * the ICFR; with the default 32 points the ripple of longer echoes is undersampled and the level reads up to ~1.9 dB low (ground-truth
+     * echoes, 4-11 T). 256 points keep the error within ~0.1 dB; CM-GL-PNMP-V03 6.5.2 suggests zero-padding to 64, 128 or 256 points for
+     * additional granularity.
+     */
+    private static final int SIGNATURE_FFT_SIZE = 256;
     // Echo delay (TDR) estimation
     private static final TdrMethod DEFAULT_TDR_METHOD = TdrMethod.BAND_LIMITED;
     /**
@@ -43,6 +50,10 @@ public class PreEqAnalysis {
      */
     private final PreEqData preEqData;
     /**
+     * Layout of the taps in the FFT input array.
+     */
+    private final PreEqFFTInputFormat fftInputFormat;
+    /**
      * Size of the FFT input / output (number of points).
      */
     private final int fftSize;
@@ -60,13 +71,35 @@ public class PreEqAnalysis {
      */
     private double[] fftICFRMag = null;
 
+    /**
+     * Creates analysis for the parsed pre-eq data. Only the FFT size is determined here; all results are calculated on demand.
+     * @param preEqData {@link PreEqData} parsed pre-eq data with key metrics
+     * @throws hr.avrbanac.docsis.lib.PreEqException {@link hr.avrbanac.docsis.lib.PreEqException#FFT_TAP_COUNT_ERROR} if no valid FFT
+     * size exists for the tap structure
+     */
     public PreEqAnalysis(final PreEqData preEqData) {
+        this(preEqData, DEFAULT_FFT_INPUT_FORMAT);
+    }
+
+    /**
+     * Creates analysis for the parsed pre-eq data with the given FFT input layout. Both layouts give the same ICFR magnitude; they differ
+     * only in the linear phase of the complex response (see {@link PreEqFFTInputFormat}).
+     * @param preEqData {@link PreEqData} parsed pre-eq data with key metrics
+     * @param fftInputFormat {@link PreEqFFTInputFormat} layout of the taps in the FFT input array
+     * @throws hr.avrbanac.docsis.lib.PreEqException {@link hr.avrbanac.docsis.lib.PreEqException#FFT_TAP_COUNT_ERROR} if no valid FFT
+     * size exists for the tap structure
+     */
+    public PreEqAnalysis(
+            final PreEqData preEqData,
+            final PreEqFFTInputFormat fftInputFormat) {
+
         this.preEqData = preEqData;
+        this.fftInputFormat = fftInputFormat;
         long start = System.nanoTime();
         this.fftSize = MathUtility.getMinFFTSize(
                 preEqData.getTapCount(),
                 preEqData.getMainTapIndex(),
-                PRE_EQ_FFT_INPUT_FORMAT,
+                fftInputFormat,
                 MIN_FFT_INPUT_SIZE,
                 MAX_FFT_INPUT_SIZE);
 
@@ -96,7 +129,7 @@ public class PreEqAnalysis {
 
     /**
      * Returns ICFR(In Channel Frequency Response) data as a result of forward FFT (Fast Fourier Transform).
-     * As describe for {@link #prepareComplexFFTInput()}, after forward FFT, rotation needs to be done for the FFT output.
+     * As describe for {@link #prepareComplexFFTInput(int)}, after forward FFT, rotation needs to be done for the FFT output.
      * Returned array is an array of complex points. For plotting of the ICFR use {@link #getInChannelFrequencyResponseMagnitude()} method
      * instead.
      * @return {@link Complex} array in frequency domain
@@ -106,7 +139,7 @@ public class PreEqAnalysis {
 
         long start = System.nanoTime();
         FastFourierTransformer transformer = new FastFourierTransformer(DFT_NORMALIZATION);
-        fftICFR = createRotatedFFTArray(transformer.transform(prepareComplexFFTInput(), TRANSFORM_TYPE));
+        fftICFR = createRotatedFFTArray(transformer.transform(prepareComplexFFTInput(fftSize), TRANSFORM_TYPE), fftSize);
         elapsedTime += System.nanoTime() - start;
 
         return fftICFR;
@@ -130,6 +163,70 @@ public class PreEqAnalysis {
 
         elapsedTime += System.nanoTime() - start;
         return fftICFRMag;
+    }
+
+    /**
+     * Returns ICFR magnitude (dB) calculated with a zero-padded FFT of the given size. Zero-padding does not add information, it samples
+     * the same response on a finer frequency grid (useful when the ripple of an echo must not be undersampled). The point order is the
+     * same as in {@link #getInChannelFrequencyResponseMagnitude()}. The result is not cached.
+     * @param points int FFT size: a power of 2, not smaller than {@link #getFFTSize()}
+     * @return array of double values representing magnitudes (dB) of the FFT output points
+     * @throws IllegalArgumentException if points is not a power of 2 or is smaller than the default FFT size
+     */
+    public double[] getInChannelFrequencyResponseMagnitude(final int points) {
+        if (points < fftSize || Integer.bitCount(points) != 1) {
+            throw new IllegalArgumentException("FFT size must be a power of 2 and at least " + fftSize + ", got " + points);
+        }
+
+        long start = System.nanoTime();
+        FastFourierTransformer transformer = new FastFourierTransformer(DFT_NORMALIZATION);
+        Complex[] response = createRotatedFFTArray(transformer.transform(prepareComplexFFTInput(points), TRANSFORM_TYPE), points);
+        double[] magnitude = new double[points];
+        for (int i = 0; i < points; i++) {
+            magnitude[i] = 20 * Math.log10(response[i].abs());
+        }
+
+        elapsedTime += System.nanoTime() - start;
+        return magnitude;
+    }
+
+    /**
+     * Returns the frequency (MHz, offset from the channel center) of every point of {@link #getInChannelFrequencyResponseMagnitude()},
+     * in the same order.
+     * @param channelWidth {@link ChannelWidth} providing the symbol rate
+     * @return array of frequencies in MHz
+     * @see #getInChannelFrequencyResponseFrequencies(ChannelWidth, int)
+     */
+    public double[] getInChannelFrequencyResponseFrequencies(final ChannelWidth channelWidth) {
+        return getInChannelFrequencyResponseFrequencies(channelWidth, fftSize);
+    }
+
+    /**
+     * Returns the frequency (MHz, offset from the channel center) of every point of an ICFR of the given size, in the same order as
+     * {@link #getInChannelFrequencyResponseMagnitude(int)}.
+     * <p>
+     * The taps are spaced one symbol period T apart, so their spectrum repeats every 1/T: the FFT covers exactly one <strong>symbol
+     * rate</strong> Rs (e.g. 5.12 MHz in a 6.4 MHz channel; the rest of the channel width is the roll-off, which T-spaced taps cannot
+     * represent separately). After the output rotation the channel center is at index points / 2, so point k is at (k - points / 2) *
+     * Rs / points, from -Rs / 2 up to Rs / 2 - Rs / points. An echo of delay tau (in T) therefore shows a ripple with a period of
+     * Rs / tau MHz. Near the band edges (|f| &gt; (1 - roll-off) / 2 * Rs, roll-off 0.25) the ripple of an echo with a fractional delay is
+     * slightly distorted (~2 % in period), because sampling once per symbol aliases the roll-off of the pulse.
+     * </p>
+     * @param channelWidth {@link ChannelWidth} providing the symbol rate
+     * @param points int number of ICFR points (FFT size)
+     * @return array of frequencies in MHz
+     */
+    public double[] getInChannelFrequencyResponseFrequencies(
+            final ChannelWidth channelWidth,
+            final int points) {
+
+        double symRate = channelWidth.getSymRate();
+        double[] frequencies = new double[points];
+        for (int k = 0; k < points; k++) {
+            frequencies[k] = (k - points / 2) * symRate / points;
+        }
+
+        return frequencies;
     }
 
     /**
@@ -222,8 +319,9 @@ public class PreEqAnalysis {
     }
 
     /**
-     * Returns {@link Signature} calculated using current pre-eq analysis. The micro-reflection level comes from the ICFR ripple, the delay
-     * from {@link #getEchoEstimate(int, boolean)} over all post-main taps (default method).
+     * Returns {@link Signature} calculated using current pre-eq analysis. The micro-reflection level comes from the ICFR ripple (zero-padded
+     * 256-point FFT, see {@link #getInChannelFrequencyResponseMagnitude(int)}), the delay from {@link #getEchoEstimate(int, boolean)} over
+     * all post-main taps (default method).
      *
      * @param channelWidth {@link ChannelWidth} provided so that symbol rate can be fetched
      * @param thresholdLevel {@link MicroReflectionSeverityThreshold} provided thresholdLevel for MR
@@ -233,7 +331,7 @@ public class PreEqAnalysis {
             final ChannelWidth channelWidth,
             final MicroReflectionSeverityThreshold thresholdLevel) {
 
-        double[] icfrMag = getInChannelFrequencyResponseMagnitude();
+        double[] icfrMag = getInChannelFrequencyResponseMagnitude(Math.max(SIGNATURE_FFT_SIZE, fftSize));
         EchoEstimate echo = getEchoEstimate(0, false);
         long start = System.nanoTime();
         Signature signature = new Signature(icfrMag, echo, channelWidth, thresholdLevel);
@@ -330,20 +428,23 @@ public class PreEqAnalysis {
      * Helper method that prepares FFT input of {@link Complex} array structure. Depending on the defined {@link PreEqFFTInputFormat},
      * different methods are used. Either main tap is mapped to the middle input point, or taps are mapped sequentially in the input array
      * from the start to the last tap point and rest of the input array is zeroed.
+     * @param size int FFT size (power of 2, at least the default FFT size); points beyond the taps are zero (zero-padding)
      * @return {@link Complex} array structure for FFT input (calculated from pre-eq coefficients)
      * @see PreEqFFTInputFormat
      */
-    private Complex[] prepareComplexFFTInput() {
+    private Complex[] prepareComplexFFTInput(final int size) {
         List<Coefficient> coefficients = preEqData.getCoefficients();
-        Complex[] complexPoints = new Complex[fftSize];
+        Complex[] complexPoints = new Complex[size];
         int tapCount = preEqData.getTapCount();
         long lMTNA = preEqData.getMTNA();
 
-        if (PreEqFFTInputFormat.MAIN_TAP_MIDDLE.equals(PRE_EQ_FFT_INPUT_FORMAT)) {
-            int mainTapIndex = preEqData.getMainTapIndex();
-            for (int i = 0; i < fftSize; i++) {
-                if ((i >= fftSize / 2 - mainTapIndex) &&(i < fftSize / 2 + (tapCount - mainTapIndex))) {
-                    Coefficient coefficient = coefficients.get(i - mainTapIndex);
+        if (PreEqFFTInputFormat.MAIN_TAP_MIDDLE.equals(fftInputFormat)) {
+            // tap 1 goes to input (size / 2 - mainTapIndex), so the main tap lands at input size / 2 - 1 (1-based input size / 2:
+            // CM-GL-PNMP-V03 6.5.2, main tap 8 at input 16 of 32)
+            int firstTapInput = size / 2 - preEqData.getMainTapIndex();
+            for (int i = 0; i < size; i++) {
+                if (i >= firstTapInput && i < firstTapInput + tapCount) {
+                    Coefficient coefficient = coefficients.get(i - firstTapInput);
                     complexPoints[i] = new Complex(
                             coefficient.getRelativePowerReal(lMTNA),
                             coefficient.getRelativePowerImag(lMTNA));
@@ -352,7 +453,7 @@ public class PreEqAnalysis {
                 }
             }
         } else {
-            for (int i = 0; i < fftSize; i++) {
+            for (int i = 0; i < size; i++) {
                 if (i < tapCount) {
                     Coefficient coefficient = coefficients.get(i);
                     complexPoints[i] = new Complex(coefficient.getRelativePowerReal(lMTNA), coefficient.getRelativePowerImag(lMTNA));
@@ -368,18 +469,22 @@ public class PreEqAnalysis {
     /**
      * Helper method returns new array (deep copy) of rotated FFT Complex array by rotation factor defined via {@link PreEqFFTInputFormat}.
      * @param rawFFTOutput {@link Complex} array as raw FFT result
+     * @param size int FFT size
      * @return new {@link Complex} array of rotated FFT output
      */
-    private Complex[] createRotatedFFTArray(final Complex[] rawFFTOutput) {
-        int rotationFactor = PRE_EQ_FFT_INPUT_FORMAT.getRotationFactor();
-        Complex[] result = new Complex[fftSize];
+    private Complex[] createRotatedFFTArray(
+            final Complex[] rawFFTOutput,
+            final int size) {
 
-        if (rotationFactor > fftSize || rotationFactor <= 0) {
-            System.arraycopy(rawFFTOutput, 0, result, 0, fftSize);
+        int rotationFactor = fftInputFormat.getRotationFactor();
+        Complex[] result = new Complex[size];
+
+        if (rotationFactor > size || rotationFactor <= 0) {
+            System.arraycopy(rawFFTOutput, 0, result, 0, size);
         } else {
-            int rotationIndex = fftSize / rotationFactor;
-            System.arraycopy(rawFFTOutput, rotationIndex, result, 0, fftSize - rotationIndex);
-            System.arraycopy(rawFFTOutput, 0, result, fftSize - rotationIndex, rotationIndex);
+            int rotationIndex = size / rotationFactor;
+            System.arraycopy(rawFFTOutput, rotationIndex, result, 0, size - rotationIndex);
+            System.arraycopy(rawFFTOutput, 0, result, size - rotationIndex, rotationIndex);
         }
 
         return result;

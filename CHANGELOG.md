@@ -7,6 +7,64 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
 ## Unreleased / TODO
 - correlation algorithm (convolution of IFFT with in channel frequency response)
 
+## v0.5.1 @avrbanac
+
+### Fixed
+- `junit-jupiter-engine` had no test scope and leaked onto the compile / runtime classpath of lib and app (4 JUnit artifacts in the
+  app); now `<scope>test</scope>`
+- surefire was not pinned: Maven < 3.9 defaults to surefire 2.12.x, which silently skips JUnit 5 tests; pinned to 3.5.4 in the root
+  `pluginManagement`
+- Javadoc lint (JDK 17 doclint): `<h3>` headings in `DefaultCoefficient` / `DefaultPreEqData` class Javadoc failed the javadoc run
+  (now `<h2>`); documented all public constants, enum values, constructors and getters that had no comment (35 warnings -> 0)
+- micro-reflection level read up to ~1.9 dB low (e.g. -21.9 dB for a -20 dB echo at 10.7 T, -21.0 dB at 6.4 T): the ICFR ripple was
+  sampled with only 32 FFT points, so the true peak / valley of the ripple were missed. `Signature` now uses a zero-padded 256-point
+  FFT (CM-GL-PNMP-V03 6.5.2); ground-truth error is within 0.32 dB for 0.9-15 T (worst case next to the main tap), within ~0.1 dB for
+  longer echoes. Real test strings: -19.339 -> -19.205 dBc, -10.82 -> -10.745 dBc (same severities)
+- dB ratio metrics could be infinite or NaN: no pre-main tap energy gave PPESR / PreMTTER / PPTSR = -Infinity, an empty tap right
+  after the main tap gave PPTSR = +Infinity, both neighbours empty gave NaN. Ratios are now limited to +-100 dB (same magnitude as
+  the tap energy ratio boundary); a ratio with zero energy on both sides is 0 dB. New public constant
+  `DefaultPreEqData.RATIO_DB_LIMIT`
+- app: strings that passed the hex / length pre-check but were rejected by the library (e.g. main tap 1, reverse taps, no post-main
+  energy) threw an unhandled `PreEqException`; the window kept showing the previous string's results. Now all results are computed
+  before the UI is updated, and on error the table, metrics and charts are cleared and the library's message is shown in red. The
+  separate pre-check is gone (the library validates hex and length itself), so the input is no longer erased on a typo
+- `PreEqFFTInputFormat.MAIN_TAP_MIDDLE` (the CableLabs CM-GL-PNMP-V03 6.5.2 layout, unused by default) had two bugs: taps were mapped
+  with `i - mainTapIndex` (correct only for main tap 8 with 32 points; out of bounds for zero-padded sizes) and its output was not
+  rotated (band edge instead of channel center at the start). Both fixed; this was the "mixed up" output the old Javadoc described
+
+- MTNA (main tap nominal amplitude) was rounded *up* to the next 2^n - 1 class (with a 0.05% window below it), so sqrt(TTE) just above
+  2^n jumped a whole class (factor 2, 6 dB on the ICFR level and the nominal tap ratios). With the main tap at full amplitude, any
+  echo of -20 dB or stronger did that (21 of 56 generated cases wrong, e.g. 2047 -> 4095, 32767 -> 65535, which is impossible for
+  16-bit coefficients); the real 511 test string was 0.01% from flipping to 1023. Now the class nearest to sqrt(TTE) on a log scale,
+  limited to 511..32767 (CM-GL-PNMP-V03 Table 3, RFC 4546 16-bit range). Real test strings unchanged (2047, 511)
+- ICFR frequency axis was wrong: the app spread the 32 points evenly over -channel width / 2 .. +channel width / 2 (+-3.2 MHz for
+  6.4 MHz). T-spaced taps span one **symbol rate** (5.12 MHz, the rest of the channel width is roll-off) and point N / 2 is the
+  channel center, so the axis was ~29 % too wide and 0 MHz fell between points; a 2.4 T echo showed ripple peaks ~2.75 MHz apart
+  instead of 5.12 / 2.4 = 2.13 MHz. New `PreEqAnalysis.getInChannelFrequencyResponseFrequencies(ChannelWidth[, points])`
+- app: frequency chart showed tick labels only on the lower half (hand-written label hiding fought JavaFX's own); it is now a numeric
+  MHz axis (symmetric, 0.5 MHz ticks for 6.4 MHz / 0.25 MHz for 3.2 MHz, 0 always labelled)
+- app: version label was hardcoded as "v0.3.3"; it now comes from `app.properties`, filtered by Maven with the project version
+### Changed
+- error code of `STRING_NOT_BYTE_REPRESENTATION` changed from 2000 to **1001**: it duplicated `COEFFICIENT_MISMATCH_BYTE_SIZE`
+  (2000), so callers could not tell the two apart by `getErrorCode()`. Codes now group as 1xxx string input, 2xxx coefficient,
+  3xxx header / analysis. Callers that compared against 2000 for non-hex input must use 1001
+
+### Added
+- `EchoChannelGenerator.Normalization` (test scope): `MAIN_TAP` (default) or `TOTAL_ENERGY` scaling of generated strings
+- `PreEqAnalysis(PreEqData, PreEqFFTInputFormat)` constructor to choose the FFT input layout (default stays `FIRST_TAP_FIRST_POINT`)
+- `PreEqAnalysis.getInChannelFrequencyResponseMagnitude(int points)`: ICFR magnitude from a zero-padded FFT of the given size (the
+  32-point response used by the app chart is unchanged)
+
+### Tested
+- `testErrorCodesUnique`: every `ErrorClass` must have its own error code
+- `testIcfrFrequencies`: ICFR spans one symbol rate centered at 0; ripple period of generated echoes = Rs / tau within 1 % (flat band;
+  near the band edges the sampled roll-off aliases and shifts fractional-delay ripple by ~2 %)
+- `testMtna` (`TestMtna` in `TestBook`): 56 generated strings, amplitudes 511..32767, both CM normalizations, echoes -30..-10 dB
+- `testFftLayoutsEquivalent`: both FFT input layouts give identical ICFR magnitudes (main taps 6 / 8 / 13, default and 256 points)
+- `testRatioLimits` (`TestRatioLimit` in `TestBook`): dB ratio metrics stay finite for zero-energy edge cases
+- micro-reflection ground-truth test now also covers long echoes (7.5-15 T) and uses a 0.35 dB tolerance (was 0.5 dB, short echoes
+  only); fails with the old 32-point signature
+
 ## v0.5.0 @avrbanac - TDR / echo delay rework
 
 Behaviour change: TDR distances and signature delays differ from v0.4.x. The new method was validated against ground-truth

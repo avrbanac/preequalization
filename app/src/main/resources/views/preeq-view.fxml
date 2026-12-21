@@ -110,7 +110,7 @@
         <ICFRLineChart fx:id="icfrLineChart" animated="false" createSymbols="false" legendVisible="false" GridPane.columnIndex="1"
                        GridPane.rowIndex="1">
             <xAxis>
-                <CategoryAxis animated="false" label="Frequency (channel width)" side="BOTTOM"/>
+                <NumberAxis animated="false" autoRanging="false" label="Frequency offset from channel center (MHz)" lowerBound="-3.0" side="BOTTOM" tickUnit="0.5" upperBound="3.0"/>
             </xAxis>
             <yAxis>
                 <NumberAxis animated="false" autoRanging="false" label="Magnitude (dB)" lowerBound="-4" side="LEFT" upperBound="4"/>
@@ -137,7 +137,7 @@
             <Label fx:id="signature" text="Signature will be calculated"/>
         </AnchorPane>
         <AnchorPane nodeOrientation="RIGHT_TO_LEFT" prefHeight="0.0" prefWidth="200.0">
-            <Label text="Current version: v0.3.3"/>
+            <Label fx:id="versionLabel" text="Current version: unknown"/>
         </AnchorPane>
     </HBox>
 </VBox>

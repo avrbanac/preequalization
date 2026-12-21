@@ -62,18 +62,27 @@ package hr.avrbanac.docsis.lib.analysis;
  */
 public enum MicroReflectionSeverityThreshold {
     // LOW threshold levels for use with newly established networks (new to the PNM idea).
+    /** Low thresholds, same as {@link #NEW_PNM}. */
     LOW(-1),
+    /** Low thresholds for networks new to PNM. */
     NEW_PNM(-1),
 
     // MEDIUM threshold levels for use with established networks. These thresholds are CableLabs recommendations, thus a default choice.
+    /** Medium thresholds, same as {@link #CABLE_LABS}. */
     MEDIUM(0),
+    /** Default thresholds, same as {@link #CABLE_LABS}. */
     DEFAULT(0),
+    /** CableLabs recommended thresholds (established networks). */
     CABLE_LABS(0),
+    /** Thresholds for established networks, same as {@link #CABLE_LABS}. */
     ESTABLISHED(0),
 
     // HIGH threshold levels for use with lowered QAM situations. These thresholds should be used not to mask problems in such situations.
+    /** High thresholds, same as {@link #LOWERED_QAM}. */
     HIGH(1),
+    /** High thresholds for CMs on a more robust modulation, same as {@link #LOWERED_QAM}. */
     ROBUST_QAM(1),
+    /** High thresholds for CMs that fell back to a lower QAM, so problems are not masked. */
     LOWERED_QAM(1);
 
     private final int thresholdLevel;

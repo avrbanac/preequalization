@@ -2,6 +2,10 @@ package hr.avrbanac.docsis.lib.struct;
 
 /**
  * This interface defines pre-eq metrics to allow for better organisation of the pre-eq structure.
+ * <p>
+ * The dB ratio metrics are always finite: a ratio with zero energy on one side (e.g. no pre-main tap energy) is limited to
+ * &plusmn;{@link DefaultPreEqData#RATIO_DB_LIMIT} dB in the default implementation, and a ratio with zero energy on both sides is 0 dB.
+ * </p>
  */
 public interface PreEqMetrics {
     /**
@@ -11,10 +15,9 @@ public interface PreEqMetrics {
     long getMTE();
 
     /**
-     * Returns nominal amplitude. This could be calculated as square root of total tap energy ({@link #getTTE()}). However, this
-     * approximation can be improved by taking 2 to the power of the ratio between ln of the square root of TTE and ln of 2. The ratio needs
-     * to be rounded up and subtracted by 1. Pre-eq taps exhibit different nominal or maximum amplitudes depending on CM implementations.
-     * Maximum amplitude implementations are: 2047, 1023, or 511.
+     * Returns main tap nominal amplitude: the CM's coefficient amplitude class, always 2^n - 1 (CM-GL-PNMP-V03 6.2 Table 3: 511, 1023,
+     * 2047; 32767 is seen in the field). It is estimated as the class nearest to sqrt({@link #getTTE()}) on a log scale, which is correct
+     * for CMs that normalize the total tap energy to amplitude^2 and for CMs that put the main tap at full amplitude.
      * @return long value of main tap nominal amplitude.
      */
     long getMTNA();
