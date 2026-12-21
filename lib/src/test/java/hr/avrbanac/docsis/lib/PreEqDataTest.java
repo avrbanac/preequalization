@@ -3,6 +3,7 @@ package hr.avrbanac.docsis.lib;
 import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
 import hr.avrbanac.docsis.lib.analysis.EchoEstimate;
 import hr.avrbanac.docsis.lib.analysis.PreEqAnalysis;
+import hr.avrbanac.docsis.lib.analysis.PreEqFFTInputFormat;
 import hr.avrbanac.docsis.lib.analysis.Signature;
 import hr.avrbanac.docsis.lib.analysis.TdrMethod;
 import hr.avrbanac.docsis.lib.struct.Coefficient;
@@ -67,6 +68,28 @@ class PreEqDataTest {
             if (testEcho.getExpectedSeverity() != null) {
                 Assertions.assertEquals(testEcho.getExpectedSeverity(), signature.getMicroReflectionSeverity().getName(),
                         testEcho.toString());
+            }
+        });
+    }
+
+    /**
+     * Both FFT input layouts must give the same ICFR magnitude, in the same point order, for the default and a zero-padded size: the
+     * position of the taps in the FFT input only adds a linear phase (CM-GL-PNMP-V03 6.5.2 places the main tap at input 16 of 32).
+     */
+    @Test
+    void testFftLayoutsEquivalent() {
+        TestBook.getFftLayoutStrings().forEach(preEqString -> {
+            PreEqData ped = new DefaultPreEqData(preEqString);
+            PreEqAnalysis firstTap = new PreEqAnalysis(ped, PreEqFFTInputFormat.FIRST_TAP_FIRST_POINT);
+            PreEqAnalysis mainMiddle = new PreEqAnalysis(ped, PreEqFFTInputFormat.MAIN_TAP_MIDDLE);
+            String msg = "main tap " + ped.getMainTapIndex() + ": " + preEqString;
+            int size = Math.max(firstTap.getFFTSize(), mainMiddle.getFFTSize());
+            for (int points : new int[]{size, 256}) {
+                Assertions.assertArrayEquals(
+                        firstTap.getInChannelFrequencyResponseMagnitude(points),
+                        mainMiddle.getInChannelFrequencyResponseMagnitude(points),
+                        1e-9,
+                        msg + " (" + points + " points)");
             }
         });
     }

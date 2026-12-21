@@ -1,20 +1,30 @@
 package hr.avrbanac.docsis.lib.analysis;
 
 /**
- * This enumeration defines in which way input array for FFT analysis needs to be organized. Online documentation describes main tap
- * coefficient being mapped to the middle point of the FFT input. Empirical testing proved that FFT output with input organized in that
- * manner was all mixed up. That is why current version is mapping first tap coefficient with first input point, and so on... Surplus input
- * points can be zeroed. Output calculated with such linear input point preparation needs to be rotated making higher half portion of output
- * points lower and vice verses.
+ * Layout of the 24 complex taps in the (zero-padded) FFT input array used to calculate the ICFR (In Channel Frequency Response).
+ * <p>
+ * Moving the taps within the FFT input only shifts them in time, which multiplies the response by a linear phase term. Both layouts
+ * therefore give <strong>the same ICFR magnitude</strong>; the complex response differs only in that linear phase (it is referenced to
+ * a different time origin). This is verified by a test for main taps 6, 8 and 13, for the default and a zero-padded FFT size.
+ * </p>
+ * <p>
+ * The FFT output is always rotated by half its size (the two halves are swapped, like an "fftshift") so that the channel center
+ * frequency is in the middle of the output and the points run from the lower to the upper channel edge.
+ * </p>
+ * <p>
+ * History: before v0.5.1 {@link #MAIN_TAP_MIDDLE} mapped the taps correctly only for main tap 8 with 32 points, and its output was not
+ * rotated. That is why its output looked "mixed up" and the default became {@link #FIRST_TAP_FIRST_POINT}.
+ * </p>
  */
 public enum PreEqFFTInputFormat {
     /**
-     * Format of the FFT input array will contain main tap value in the middle of the array with unused points zeroed.
+     * Layout from CableLabs CM-GL-PNMP-V03 section 6.5.2: tap 1 at input (size / 2 - main tap index), so the main tap is at input size / 2
+     * (1-based); for 32 points and main tap 8: inputs 1-8 zero, taps 1-24 at inputs 9-32, main tap at input 16. Other inputs are zero.
      */
-    MAIN_TAP_MIDDLE (0),
+    MAIN_TAP_MIDDLE (2),
 
     /**
-     * Format of the FFT input array will contain first pre-main tap in the zero position of the array with unused points zeroed.
+     * Default layout: tap 1 at input 1 (array index 0), followed by the other taps; the remaining inputs are zero.
      */
     FIRST_TAP_FIRST_POINT (2);
 
@@ -25,7 +35,8 @@ public enum PreEqFFTInputFormat {
     }
 
     /**
-     * Returns the FFT output rotation factor for the current pre-eq FFT input format.
+     * Returns the FFT output rotation factor: the output is rotated by (size / rotation factor) points. Both layouts use 2 (swap of the
+     * two halves, channel center in the middle of the output).
      * @return int rotation factor
      */
     public int getRotationFactor() {

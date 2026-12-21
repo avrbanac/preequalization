@@ -18,7 +18,7 @@ public class PreEqAnalysis {
     // Constants defined for FFT analysis (forward direction: from time domain to frequency domain)
     private static final TransformType TRANSFORM_TYPE = TransformType.FORWARD;
     private static final DftNormalization DFT_NORMALIZATION = DftNormalization.STANDARD;
-    private static final PreEqFFTInputFormat PRE_EQ_FFT_INPUT_FORMAT = PreEqFFTInputFormat.FIRST_TAP_FIRST_POINT;
+    private static final PreEqFFTInputFormat DEFAULT_FFT_INPUT_FORMAT = PreEqFFTInputFormat.FIRST_TAP_FIRST_POINT;
     private static final int MIN_FFT_INPUT_SIZE = 8;
     private static final int MAX_FFT_INPUT_SIZE = 128;
     /**
@@ -50,6 +50,10 @@ public class PreEqAnalysis {
      */
     private final PreEqData preEqData;
     /**
+     * Layout of the taps in the FFT input array.
+     */
+    private final PreEqFFTInputFormat fftInputFormat;
+    /**
      * Size of the FFT input / output (number of points).
      */
     private final int fftSize;
@@ -74,12 +78,28 @@ public class PreEqAnalysis {
      * size exists for the tap structure
      */
     public PreEqAnalysis(final PreEqData preEqData) {
+        this(preEqData, DEFAULT_FFT_INPUT_FORMAT);
+    }
+
+    /**
+     * Creates analysis for the parsed pre-eq data with the given FFT input layout. Both layouts give the same ICFR magnitude; they differ
+     * only in the linear phase of the complex response (see {@link PreEqFFTInputFormat}).
+     * @param preEqData {@link PreEqData} parsed pre-eq data with key metrics
+     * @param fftInputFormat {@link PreEqFFTInputFormat} layout of the taps in the FFT input array
+     * @throws hr.avrbanac.docsis.lib.PreEqException {@link hr.avrbanac.docsis.lib.PreEqException#FFT_TAP_COUNT_ERROR} if no valid FFT
+     * size exists for the tap structure
+     */
+    public PreEqAnalysis(
+            final PreEqData preEqData,
+            final PreEqFFTInputFormat fftInputFormat) {
+
         this.preEqData = preEqData;
+        this.fftInputFormat = fftInputFormat;
         long start = System.nanoTime();
         this.fftSize = MathUtility.getMinFFTSize(
                 preEqData.getTapCount(),
                 preEqData.getMainTapIndex(),
-                PRE_EQ_FFT_INPUT_FORMAT,
+                fftInputFormat,
                 MIN_FFT_INPUT_SIZE,
                 MAX_FFT_INPUT_SIZE);
 
@@ -379,11 +399,13 @@ public class PreEqAnalysis {
         int tapCount = preEqData.getTapCount();
         long lMTNA = preEqData.getMTNA();
 
-        if (PreEqFFTInputFormat.MAIN_TAP_MIDDLE.equals(PRE_EQ_FFT_INPUT_FORMAT)) {
-            int mainTapIndex = preEqData.getMainTapIndex();
+        if (PreEqFFTInputFormat.MAIN_TAP_MIDDLE.equals(fftInputFormat)) {
+            // tap 1 goes to input (size / 2 - mainTapIndex), so the main tap lands at input size / 2 - 1 (1-based input size / 2:
+            // CM-GL-PNMP-V03 6.5.2, main tap 8 at input 16 of 32)
+            int firstTapInput = size / 2 - preEqData.getMainTapIndex();
             for (int i = 0; i < size; i++) {
-                if ((i >= size / 2 - mainTapIndex) &&(i < size / 2 + (tapCount - mainTapIndex))) {
-                    Coefficient coefficient = coefficients.get(i - mainTapIndex);
+                if (i >= firstTapInput && i < firstTapInput + tapCount) {
+                    Coefficient coefficient = coefficients.get(i - firstTapInput);
                     complexPoints[i] = new Complex(
                             coefficient.getRelativePowerReal(lMTNA),
                             coefficient.getRelativePowerImag(lMTNA));
@@ -415,7 +437,7 @@ public class PreEqAnalysis {
             final Complex[] rawFFTOutput,
             final int size) {
 
-        int rotationFactor = PRE_EQ_FFT_INPUT_FORMAT.getRotationFactor();
+        int rotationFactor = fftInputFormat.getRotationFactor();
         Complex[] result = new Complex[size];
 
         if (rotationFactor > size || rotationFactor <= 0) {

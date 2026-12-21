@@ -20,16 +20,17 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   sampled with only 32 FFT points, so the true peak / valley of the ripple were missed. `Signature` now uses a zero-padded 256-point
   FFT (CM-GL-PNMP-V03 6.5.2); ground-truth error is within 0.32 dB for 0.9-15 T (worst case next to the main tap), within ~0.1 dB for
   longer echoes. Real test strings: -19.339 -> -19.205 dBc, -10.82 -> -10.745 dBc (same severities)
-
 - dB ratio metrics could be infinite or NaN: no pre-main tap energy gave PPESR / PreMTTER / PPTSR = -Infinity, an empty tap right
   after the main tap gave PPTSR = +Infinity, both neighbours empty gave NaN. Ratios are now limited to +-100 dB (same magnitude as
   the tap energy ratio boundary); a ratio with zero energy on both sides is 0 dB. New public constant
   `DefaultPreEqData.RATIO_DB_LIMIT`
-
 - app: strings that passed the hex / length pre-check but were rejected by the library (e.g. main tap 1, reverse taps, no post-main
   energy) threw an unhandled `PreEqException`; the window kept showing the previous string's results. Now all results are computed
   before the UI is updated, and on error the table, metrics and charts are cleared and the library's message is shown in red. The
   separate pre-check is gone (the library validates hex and length itself), so the input is no longer erased on a typo
+- `PreEqFFTInputFormat.MAIN_TAP_MIDDLE` (the CableLabs CM-GL-PNMP-V03 6.5.2 layout, unused by default) had two bugs: taps were mapped
+  with `i - mainTapIndex` (correct only for main tap 8 with 32 points; out of bounds for zero-padded sizes) and its output was not
+  rotated (band edge instead of channel center at the start). Both fixed; this was the "mixed up" output the old Javadoc described
 
 ### Changed
 - error code of `STRING_NOT_BYTE_REPRESENTATION` changed from 2000 to **1001**: it duplicated `COEFFICIENT_MISMATCH_BYTE_SIZE`
@@ -37,11 +38,13 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   3xxx header / analysis. Callers that compared against 2000 for non-hex input must use 1001
 
 ### Added
+- `PreEqAnalysis(PreEqData, PreEqFFTInputFormat)` constructor to choose the FFT input layout (default stays `FIRST_TAP_FIRST_POINT`)
 - `PreEqAnalysis.getInChannelFrequencyResponseMagnitude(int points)`: ICFR magnitude from a zero-padded FFT of the given size (the
   32-point response used by the app chart is unchanged)
 
 ### Tested
 - `testErrorCodesUnique`: every `ErrorClass` must have its own error code
+- `testFftLayoutsEquivalent`: both FFT input layouts give identical ICFR magnitudes (main taps 6 / 8 / 13, default and 256 points)
 - `testRatioLimits` (`TestRatioLimit` in `TestBook`): dB ratio metrics stay finite for zero-energy edge cases
 - micro-reflection ground-truth test now also covers long echoes (7.5-15 T) and uses a 0.35 dB tolerance (was 0.5 dB, short echoes
   only); fails with the old 32-point signature

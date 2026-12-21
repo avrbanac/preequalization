@@ -46,7 +46,7 @@ lib/  hr.avrbanac.docsis.lib
 │   ├── Signature           micro-reflection level (ICFR ripple, PNMP App. IV), severity, delay (from EchoEstimate)
 │   ├── ChannelWidth        CW_US_3_2 / CW_US_6_4 (symbol rate, period, max delay), VoP=0.87, c
 │   ├── MicroReflectionSeverity(+Threshold)  GOOD/MARGINAL/BAD × LOW/MEDIUM(CableLabs)/HIGH
-│   ├── PreEqFFTInputFormat FIRST_TAP_FIRST_POINT (used, rotation 2) vs MAIN_TAP_MIDDLE
+│   ├── PreEqFFTInputFormat FIRST_TAP_FIRST_POINT (default) / MAIN_TAP_MIDDLE (PNMP 6.5.2); same magnitude, output half-swapped
 │   └── CorrelationBond     placeholder for future correlation work
 └── util/
     ├── MathUtility         parabolicPeak (PNMP 6.6.4, evenly spaced points only), bandLimitedValue / sinc, FFT size, TDR speed factor

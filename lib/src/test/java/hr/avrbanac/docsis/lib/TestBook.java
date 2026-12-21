@@ -20,6 +20,7 @@ public class TestBook {
     private static final List<TestEcho> longEchoes = new ArrayList<>();
     private static final List<TestEcho> subSymbolEchoes = new ArrayList<>();
     private static final List<TestRatioLimit> ratioLimits = new ArrayList<>();
+    private static final List<String> fftLayoutStrings = new ArrayList<>();
 
     static {
         //****************************
@@ -164,6 +165,15 @@ public class TestBook {
         ratioLimits.add(new TestRatioLimit("taps 7 and 9 empty",
                 synthetic(new int[]{5, 8, 11}, new String[]{"00100000", "07ff0000", "00100000"}), 0d, null, 0d));
 
+        //*****************************************************************************************************************
+        // ALL FFT LAYOUT TESTS: both FFT input layouts must give the same ICFR magnitude (a shift of the taps in the FFT input
+        // only adds a linear phase). Main taps 6 and 13 matter: MAIN_TAP_MIDDLE used to be correct only for main tap 8.
+        //*****************************************************************************************************************
+        preEqTests.forEach(test -> fftLayoutStrings.add(test.getPreEqString()));
+        fftLayoutStrings.add(EchoChannelGenerator.singleEcho(2.4d, -18d, 1.1d, 6, 2047));
+        fftLayoutStrings.add(EchoChannelGenerator.singleEcho(3.3d, -22d, -0.7d, 13, 2047));
+        fftLayoutStrings.add(EchoChannelGenerator.singleEcho(1.6d, -15d, 0.4d, 8, 511));
+
         // echoes too close to the main tap to be located from T-spaced taps (must be reported as not resolved)
         double[] subSymbolDelays = {0.3d, 0.5d};
         for (double delay : subSymbolDelays) {
@@ -220,6 +230,14 @@ public class TestBook {
      */
     public static List<TestEcho> getEchoes() {
         return echoes;
+    }
+
+    /**
+     * Returns pre-eq strings used to compare the two FFT input layouts.
+     * @return {@link List} of pre-eq strings
+     */
+    public static List<String> getFftLayoutStrings() {
+        return fftLayoutStrings;
     }
 
     /**
