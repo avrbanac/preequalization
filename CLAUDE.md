@@ -47,6 +47,7 @@ lib/  hr.avrbanac.docsis.lib
 │   ├── Signature           micro-reflection level (ICFR ripple, PNMP App. IV), severity, delay (from EchoEstimate)
 │   ├── ChannelWidth        CW_US_3_2 / CW_US_6_4 (symbol rate, period, max delay), VoP=0.87, c
 │   ├── MicroReflectionSeverity(+Threshold)  GOOD/MARGINAL/BAD × LOW/MEDIUM(CableLabs)/HIGH
+│   ├── MicroReflectionBound DOCSIS PHY Table 5-2 echo limits by delay (-10/-20/-30 dBc at ≤0.5/≤1.0/>1.0 µs)
 │   ├── PreEqFFTInputFormat FIRST_TAP_FIRST_POINT (default) / MAIN_TAP_MIDDLE (PNMP 6.5.2); same magnitude, output half-swapped
 │   └── CorrelationBond     placeholder for future correlation work
 └── util/
@@ -56,7 +57,7 @@ lib/  hr.avrbanac.docsis.lib
 app/  hr.avrbanac.docsis.app   (OpenJFX 17.0.21, FXML; 17 is the last line that runs on Java 11)
 ├── PreEqualizationApplication  entry point; loads /views/preeq-view.fxml
 ├── PreEqualizationController   single controller; onCalculateClick() drives everything
-├── TapBarChart                 StackedBarChart subclass patching JavaFX's broken "negative" CSS class
+├── TapBarChart                 StackedBarChart subclass (patches JavaFX's "negative" CSS class); red line = PHY bound per channel width
 ├── ICFRLineChart               ICFR plot, numeric MHz x-axis from getInChannelFrequencyResponseFrequencies (span = symbol rate)
 ├── TableCoefficient            table row POJO
 └── PreEqAppConfiguration       window size/title/resource paths (constants)
@@ -78,6 +79,7 @@ Energy values are `long`: MTE, MTNA, MTNE, preMTE, postMTE, TTE. Ratio values ar
 - The `PreEqException` constants are **shared singleton instances** with a fixed stack trace. Don't rely on their stack traces. Add new error types as an `ErrorClass` entry plus a static constant.
 - **Echo delay / TDR** (v0.5.0): delays are in symbol periods T inside `EchoEstimate`; distance = delay × c × 0.87 / symRate / 2 (round trip, PNMP 6.6.2). Echoes estimated below 0.9 T are `resolved = false` with a nominal 1 T delay; show them as an upper bound. Measured accuracy of `BAND_LIMITED` (ground-truth tests): ≤ 0.12 T for 0.9–1.5 T, ≤ 0.08 T beyond. Never interpolate unevenly spaced points with `parabolicPeak` (that was the pre-0.5.0 TDR bug).
 - **ICFR frequency axis**: T-spaced taps span one **symbol rate** (±2.56 MHz in a 6.4 MHz channel), not the channel width; point k is at (k − N/2)·Rs/N (`getInChannelFrequencyResponseFrequencies`). An echo of τ T gives a ripple period of Rs/τ.
+- **Near vs far echoes** are defined by delay in time, not tap count: `MicroReflectionBound` (PHY Table 5-2). One T is 195 ns at 6.4 MHz but 391 ns at 3.2 MHz. The `nearPostMainTapCount` parameter of `getEchoEstimate` / `getTDR` only matters with `onlyFarReflections = true`; everything else passes 0.
 - `Signature` delay comes from `getEchoEstimate(0, false)`; the micro-reflection level comes from the peak-to-peak ripple of a zero-padded **256-point** ICFR (`getInChannelFrequencyResponseMagnitude(256)`). The default 32-point ICFR (app chart, `TestBook` arrays) undersamples the ripple of echoes beyond a few T, so never derive levels from it.
 - The code style keeps `final` on all parameters and locals where possible. Constructor parameters go one per line. Every public method and class gets full Javadoc; use `{@inheritDoc}` on impls. Javadoc lint is clean again since v0.5.1 (see Build & run); keep it that way.
 - Line width is about 140 characters.

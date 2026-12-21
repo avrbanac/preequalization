@@ -23,6 +23,7 @@ public class Signature {
     private final double microReflection;
     private final double delay;
     private final boolean delayResolved;
+    private final MicroReflectionBound phyBound;
 
     /**
      * Create {@link Signature} with default CableLabs threshold recommendations.
@@ -57,6 +58,8 @@ public class Signature {
         microReflectionSeverity = calculateMicroReflectionSeverity(thresholdLevel);
         delay = echo.getDelayNs(channelWidth);
         delayResolved = echo.isResolved();
+        // an unresolved echo is at most ~1 T (<= 391 ns even at 3.2 MHz), so its nominal delay gives the right bound (<= 0.5 us)
+        phyBound = MicroReflectionBound.forDelayNs(delay);
     }
 
     private static double peakToPeak(final double[] icfrMag) {
@@ -122,6 +125,24 @@ public class Signature {
         return delayResolved;
     }
 
+    /**
+     * Returns the DOCSIS PHY micro-reflection bound for this echo's delay (CM-SP-PHYv3.0 Table 5-2).
+     * @return {@link MicroReflectionBound} that applies to the echo delay
+     */
+    public MicroReflectionBound getPhyBound() {
+        return phyBound;
+    }
+
+    /**
+     * Returns whether the echo level stays within the DOCSIS PHY micro-reflection bound for its delay, i.e. within what the plant is
+     * assumed to deliver.
+     * @return boolean true if {@link #getMicroReflection()} is not above {@link MicroReflectionBound#getLevelDbc()} of
+     * {@link #getPhyBound()}
+     */
+    public boolean isWithinPhyBound() {
+        return phyBound.isWithin(microReflection);
+    }
+
     @Override
     public String toString() {
         return "Signature{" +
@@ -129,6 +150,7 @@ public class Signature {
                 ", microReflection=" + microReflection +
                 ", delay=" + delay +
                 ", delayResolved=" + delayResolved +
+                ", phyBound=" + phyBound +
                 '}';
     }
 }

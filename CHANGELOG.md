@@ -7,6 +7,27 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
 ## Unreleased / TODO
 - correlation algorithm (convolution of IFFT with in channel frequency response)
 
+## v0.6.0 @avrbanac - DOCSIS PHY micro-reflection bounds
+
+### Added
+- `MicroReflectionBound`: upstream single-echo limits the plant is designed for, CM-SP-PHYv3.0 Table 5-2 (-10 dBc up to 0.5 us,
+  -20 dBc up to 1.0 us, -30 dBc beyond). The limit depends on the echo delay in time, so the same tap is a different bound per channel
+  width (2 T = 391 ns at 6.4 MHz but 781 ns at 3.2 MHz)
+- `Signature.getPhyBound()` / `isWithinPhyBound()`: the bound for the echo delay and whether the echo level stays within it
+- `testMicroReflectionBoundLookup`, `testPhyBound` (`TestPhyBound` in `TestBook`): 28 generated echoes in both channel widths, half
+  within and half above their bound
+
+### Changed
+- app: the tap chart draws the PHY bound as a red step line (steps at 0.5 us and 1.0 us converted to taps for the selected channel
+  width) instead of the arbitrary -25 / -35 dB lines that stepped after 2 taps; the signature line shows the bound and "within" /
+  "EXCEEDED by x dB"
+- app: echo estimate requested with near-tap count 0 (was 2); the count only matters with `onlyFarReflections`, so results are
+  unchanged
+
+### Fixed
+- app: tap chart read the tap 16 positions after the tallest bar, which only works for main tap 8 (main tap 13 would index past tap 24
+  during layout); the bound line now starts at the real main tap index
+
 ## v0.5.1 @avrbanac
 
 ### Fixed

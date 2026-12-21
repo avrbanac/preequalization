@@ -3,6 +3,7 @@ package hr.avrbanac.docsis.app;
 import hr.avrbanac.docsis.lib.PreEqException;
 import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
 import hr.avrbanac.docsis.lib.analysis.EchoEstimate;
+import hr.avrbanac.docsis.lib.analysis.MicroReflectionBound;
 import hr.avrbanac.docsis.lib.analysis.PreEqAnalysis;
 import hr.avrbanac.docsis.lib.analysis.Signature;
 import hr.avrbanac.docsis.lib.struct.Coefficient;
@@ -97,7 +98,8 @@ public class PreEqualizationController {
         try {
             preEqData = new DefaultPreEqData(inputString);
             PreEqAnalysis preEqAnalysis = new PreEqAnalysis(preEqData);
-            echo = preEqAnalysis.getEchoEstimate(2, false);
+            // the near-tap count only matters with onlyFarReflections; all echoes are searched (same as Signature)
+            echo = preEqAnalysis.getEchoEstimate(0, false);
             icfrMagnitude = preEqAnalysis.getInChannelFrequencyResponseMagnitude();
             icfrFrequencies = preEqAnalysis.getInChannelFrequencyResponseFrequencies(channelWidth);
             preEqSignature = preEqAnalysis.getSignature(channelWidth);
@@ -109,7 +111,7 @@ public class PreEqualizationController {
         coefficientTable.setItems(getTableCoefficients(preEqData));
         addMetricsToVBoxes(preEqData, echo);
 
-        tapsBarChart.setBarChartData(preEqData);
+        tapsBarChart.setBarChartData(preEqData, channelWidth);
         icfrLineChart.setICFRData(icfrMagnitude, icfrFrequencies);
 
         addMRSeverity(preEqSignature);
@@ -219,11 +221,21 @@ public class PreEqualizationController {
         int severity = preEqSignature.getMicroReflectionSeverity().getLevel();
         signature.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 12));
         signature.setTextFill(calculateSeverityColor(severity));
-        signature.setText(String.format("Severity: %s, calculated micro-reflection: %.2f dBc, calculated MR delay: %s%.1f ns",
+        MicroReflectionBound bound = preEqSignature.getPhyBound();
+        String phy = preEqSignature.isWithinPhyBound()
+                ? "within"
+                : String.format("EXCEEDED by %.1f dB", preEqSignature.getMicroReflection() - bound.getLevelDbc());
+        String boundDelay = Double.isInfinite(bound.getMaxDelayNs())
+                ? "> 1.0 \u00b5s"
+                : String.format("\u2264 %.1f \u00b5s", bound.getMaxDelayNs() / 1000d);
+        signature.setText(String.format("Severity: %s  |  MR %.2f dBc  |  delay %s%.1f ns  |  PHY bound %.0f dBc (%s): %s",
                 preEqSignature.getMicroReflectionSeverity().getName(),
                 preEqSignature.getMicroReflection(),
-                preEqSignature.isDelayResolved() ? "" : "<= ",
-                preEqSignature.getDelay()));
+                preEqSignature.isDelayResolved() ? "" : "\u2264 ",
+                preEqSignature.getDelay(),
+                bound.getLevelDbc(),
+                boundDelay,
+                phy));
     }
 
     /**
