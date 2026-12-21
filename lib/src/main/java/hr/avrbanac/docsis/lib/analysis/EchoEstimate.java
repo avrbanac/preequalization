@@ -21,6 +21,7 @@ public class EchoEstimate {
     private final double delay;
     private final boolean resolved;
     private final TdrMethod method;
+    private final boolean present;
 
     /**
      * Creates echo estimate.
@@ -36,6 +37,32 @@ public class EchoEstimate {
         this.delay = resolved ? delay : UNRESOLVED_DELAY;
         this.resolved = resolved;
         this.method = method;
+        this.present = true;
+    }
+
+    private EchoEstimate(final TdrMethod method) {
+        this.delay = 0d;
+        this.resolved = false;
+        this.method = method;
+        this.present = false;
+    }
+
+    /**
+     * Creates the estimate for a response without any echo (no post-main tap energy in the searched region, e.g. a clean channel):
+     * {@link #isPresent()} is false, the delay and distance are 0.
+     * @param method {@link TdrMethod} used for the estimation
+     * @return {@link EchoEstimate} meaning "no echo"
+     */
+    public static EchoEstimate noEcho(final TdrMethod method) {
+        return new EchoEstimate(method);
+    }
+
+    /**
+     * Returns whether an echo was found at all.
+     * @return boolean false if there is no post-main tap energy in the searched region (delay and distance are then 0)
+     */
+    public boolean isPresent() {
+        return present;
     }
 
     /**
@@ -87,6 +114,7 @@ public class EchoEstimate {
                 "delay=" + delay +
                 ", resolved=" + resolved +
                 ", method=" + method +
+                ", present=" + present +
                 '}';
     }
 }

@@ -109,10 +109,11 @@ public class PreEqException extends RuntimeException {
                 "PreEqualization tap count too large for FFT calculation, parsed structure wrong?"),
 
         /**
-         * Pre-eq error occurred while estimating the echo delay (TDR): no post-main energy found in the searched region.
+         * Pre-eq error occurred while estimating the echo delay (TDR): the searched region is empty (near-tap count beyond the last tap).
+         * A response without any echo is not an error: it gives {@code EchoEstimate.noEcho}.
          */
         TDR_CALCULATION_ERROR(3002,
-                "Error occurred while trying to calculate TDR (couldn't find max MR tap), probably defective tap structure"),
+                "Error occurred while trying to calculate TDR: the searched region is empty (near-tap count beyond the last tap)"),
 
         /**
          * Pre-eq error occurred while parsing pre-eq string header: number of reverse taps (header byte 4, RFC 4546) is not zero. Only

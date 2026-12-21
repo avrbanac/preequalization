@@ -14,10 +14,26 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   -20 dBc up to 1.0 us, -30 dBc beyond). The limit depends on the echo delay in time, so the same tap is a different bound per channel
   width (2 T = 391 ns at 6.4 MHz but 781 ns at 3.2 MHz)
 - `Signature.getPhyBound()` / `isWithinPhyBound()`: the bound for the echo delay and whether the echo level stays within it
+- `PreEqResponseSummary` / `PreEqAnalysis.getResponseSummary(ChannelWidth)`: amplitude and group delay of the equalizer response as
+  mean, slope and ripple (peak-to-peak, RMS) - the DOCSIS 3.1 pre-equalization summary values (CM-GL-PNM-3.1-V02 6.2.2) applied to
+  the 24-tap equalizer. Group delay = -d(phase) / (2 pi df) with the main tap at t = 0 (pure main tap = 0 ns); ripple = deviation from
+  the least-squares slope; flat band only (|f| <= 0.375 Rs). Group delay distortion (CM-GL-PNMP-V03 6.3.12) shows as a group delay
+  slope; the equalizer values are the inverse of the channel (opposite sign)
+- `EchoChannelGenerator.fromChannelResponse(H(f))` (test scope): channel from a frequency response (raised cosine spectrum x H(f));
+  reproduces the time-domain single-echo strings exactly
+- `testCleanString`, clean string in `TestRatioLimit` and clean-channel cases in `testResponseSummary`
+- `testResponseSummary` (`TestResponseSummary` in `TestBook`): closed-form ground truth in both channel widths - echo ripples
+  (group delay p-p = 2 tau r / (1 - r^2), amplitude p-p = 20 log((1 + r) / (1 - r)), within 10 %), amplitude tilt and linear group
+  delay slopes (within 2 %), group delay mean of a pure dispersion channel (within 1 ns)
 - `testMicroReflectionBoundLookup`, `testPhyBound` (`TestPhyBound` in `TestBook`): 28 generated echoes in both channel widths, half
   within and half above their bound
 
 ### Changed
+- app window: resizable, opens at 1440 x 900 (was a fixed 1024 x 768), minimum 1024 x 768. The root layout was pinned to its preferred
+  size (min / max = USE_PREF_SIZE) and could not follow the window; now it fills it. Table columns share the table width; the metrics
+  panel scrolls in a small window instead of clipping
+- app: metrics panel shows the equalizer response summary (amplitude mean / slope / ripple p-p, group delay mean / slope / ripple p-p)
+  as a second group next to the key metrics
 - app: the tap chart draws the PHY bound as a red step line (steps at 0.5 us and 1.0 us converted to taps for the selected channel
   width) instead of the arbitrary -25 / -35 dB lines that stepped after 2 taps; the signature line shows the bound and "within" /
   "EXCEEDED by x dB"
@@ -25,6 +41,11 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   unchanged
 
 ### Fixed
+- a clean pre-eq string (main tap only, e.g. from a short reference plant, CM-GL-PNMP-V03 6.5.1) was rejected with "division by
+  zero" - obsolete since the ratio metrics are limited to +-100 dB (v0.5.1); now accepted. A flat response gives a micro-reflection
+  level of -100 dBc (was log10(0)), and the echo estimate returns `EchoEstimate.noEcho` (`isPresent()` false, delay / distance 0)
+  instead of throwing `TDR_CALCULATION_ERROR`, which now only means an empty search region. `Signature.hasEcho()`; the app shows
+  "no echo"
 - app: tap chart read the tap 16 positions after the tallest bar, which only works for main tap 8 (main tap 13 would index past tap 24
   during layout); the bound line now starts at the real main tap index
 

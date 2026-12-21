@@ -9,6 +9,7 @@ import org.apache.commons.math3.transform.DftNormalization;
 import org.apache.commons.math3.transform.FastFourierTransformer;
 import org.apache.commons.math3.transform.TransformType;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -44,6 +45,14 @@ public class PreEqAnalysis {
      */
     private static final double SUB_T_RESOLUTION_LIMIT = 0.9d;
     private static final long ZERO_TAP_ENERGY_FLOOR = 1L;
+    /**
+     * Number of points of the equalizer response used for {@link #getResponseSummary(ChannelWidth)} (across one symbol rate).
+     */
+    private static final int RESPONSE_POINTS = 256;
+    /**
+     * Pulse-shaping roll-off of the DOCSIS upstream (square-root raised cosine, CM-SP-PHYv3.0 6.2.17).
+     */
+    private static final double ROLL_OFF = 0.25d;
 
     /**
      * Parsed pre-eq data with calculated key metrics.
@@ -230,6 +239,69 @@ public class PreEqAnalysis {
     }
 
     /**
+     * Returns the amplitude and group delay summary of the equalizer response (DOCSIS 3.1 pre-equalization summary values, see
+     * {@link PreEqResponseSummary}). The response is evaluated with the main tap at time 0 on {@value #RESPONSE_POINTS} points across one
+     * symbol rate; only the flat part of the band (|f| &lt;= (1 - roll-off) / 2 * symbol rate) is used. Group delay is the central
+     * difference of the unwrapped phase.
+     * @param channelWidth {@link ChannelWidth} providing the symbol rate (frequency in MHz, delay in ns)
+     * @return {@link PreEqResponseSummary} of the equalizer response
+     */
+    public PreEqResponseSummary getResponseSummary(final ChannelWidth channelWidth) {
+        long start = System.nanoTime();
+        List<Coefficient> coefficients = preEqData.getCoefficients();
+        int mainPtr = preEqData.getMainTapIndex() - 1;
+        double mtna = preEqData.getMTNA();
+        double symRate = channelWidth.getSymRate();
+        double symbolNs = 1000d / symRate;
+
+        // response with the main tap at t = 0, f in units of the symbol rate, -0.5 .. 0.5
+        double[] f = new double[RESPONSE_POINTS];
+        double[] amplitude = new double[RESPONSE_POINTS];
+        double[] phase = new double[RESPONSE_POINTS];
+        for (int i = 0; i < RESPONSE_POINTS; i++) {
+            f[i] = -0.5d + (double) i / RESPONSE_POINTS;
+            double re = 0d;
+            double im = 0d;
+            for (int k = 0; k < coefficients.size(); k++) {
+                double w = -2 * Math.PI * f[i] * (k - mainPtr);
+                double cr = coefficients.get(k).getReal() / mtna;
+                double ci = coefficients.get(k).getImag() / mtna;
+                re += cr * Math.cos(w) - ci * Math.sin(w);
+                im += cr * Math.sin(w) + ci * Math.cos(w);
+            }
+            amplitude[i] = 10 * Math.log10(re * re + im * im);
+            double p = Math.atan2(im, re);
+            if (i > 0) {
+                // unwrap: keep each step within +-pi of the previous point
+                p += 2 * Math.PI * Math.round((phase[i - 1] - p) / (2 * Math.PI));
+            }
+            phase[i] = p;
+        }
+
+        double flatBand = (1d - ROLL_OFF) / 2d;
+        List<double[]> points = new ArrayList<>();
+        for (int i = 1; i < RESPONSE_POINTS - 1; i++) {
+            if (Math.abs(f[i]) <= flatBand) {
+                double groupDelayT = -(phase[i + 1] - phase[i - 1]) / (2 * Math.PI * (f[i + 1] - f[i - 1]));
+                points.add(new double[]{f[i] * symRate, amplitude[i], groupDelayT * symbolNs});
+            }
+        }
+
+        double[] mhz = new double[points.size()];
+        double[] db = new double[points.size()];
+        double[] ns = new double[points.size()];
+        for (int i = 0; i < points.size(); i++) {
+            mhz[i] = points.get(i)[0];
+            db[i] = points.get(i)[1];
+            ns[i] = points.get(i)[2];
+        }
+
+        PreEqResponseSummary summary = new PreEqResponseSummary(mhz, db, ns);
+        elapsedTime += System.nanoTime() - start;
+        return summary;
+    }
+
+    /**
      * Returns the distance in meters between the two reflection points of the dominant echo, using the default {@link TdrMethod}.
      * @param channelWidth {@link ChannelWidth} carrying the symbol rate
      * @param nearPostMainTapCount int count of the post-main taps considered near reflections
@@ -291,8 +363,9 @@ public class PreEqAnalysis {
      * @param nearPostMainTapCount int count of the post-main taps considered near reflections
      * @param onlyFarReflections boolean value - true if near reflections should be left out of the calculation
      * @param method {@link TdrMethod} used for the estimation
-     * @return {@link EchoEstimate} with the delay in symbol periods
-     * @throws PreEqException {@link PreEqException#TDR_CALCULATION_ERROR} if there is no post-main energy in the searched region
+     * @return {@link EchoEstimate} with the delay in symbol periods; {@link EchoEstimate#noEcho(TdrMethod)} (not present) if there is no
+     * post-main tap energy in the searched region
+     * @throws PreEqException {@link PreEqException#TDR_CALCULATION_ERROR} if the searched region is empty (invalid near-tap count)
      */
     public EchoEstimate getEchoEstimate(
             final int nearPostMainTapCount,
@@ -367,7 +440,7 @@ public class PreEqAnalysis {
             if (mag[i] > mag[maxPtr]) maxPtr = i;
         }
 
-        if (mag[maxPtr] == 0d) throw PreEqException.TDR_CALCULATION_ERROR;
+        if (mag[maxPtr] == 0d) return EchoEstimate.noEcho(TdrMethod.BAND_LIMITED);
 
         double step = (to - from) / steps;
         double delay = from + maxPtr * step;
@@ -397,7 +470,7 @@ public class PreEqAnalysis {
             if (tapMagnitudeDb(coefficients, k) > tapMagnitudeDb(coefficients, peakPtr)) peakPtr = k;
         }
 
-        if (coefficients.get(peakPtr).getEnergy() == 0L) throw PreEqException.TDR_CALCULATION_ERROR;
+        if (coefficients.get(peakPtr).getEnergy() == 0L) return EchoEstimate.noEcho(TdrMethod.CABLELABS_PARABOLIC);
 
         double tapDelay = peakPtr - mainPtr;
         // left neighbour of the first post-main tap is the main tap: not a local peak, no interpolation possible (6.6.4)

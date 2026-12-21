@@ -8,6 +8,8 @@ import org.apache.commons.math3.linear.LUDecomposition;
 import org.apache.commons.math3.linear.RealMatrix;
 import org.apache.commons.math3.linear.RealVector;
 
+import java.util.function.DoubleFunction;
+
 /**
  * <p>
  * Generator of synthetic pre-eq strings with known ground truth. It models an upstream channel with a single echo and computes the
@@ -34,6 +36,7 @@ public final class EchoChannelGenerator {
     private static final int CHANNEL_START = -16;
     private static final int CHANNEL_END = 48;
     private static final double REGULARIZATION = 1e-4d;
+    private static final int FREQUENCY_STEPS = 4096;
 
     private EchoChannelGenerator() { }
 
@@ -112,7 +115,60 @@ public final class EchoChannelGenerator {
             channel[i] = new Complex(raisedCosine(n)).add(echo.multiply(raisedCosine(n - echoDelay)));
         }
 
-        Complex[] taps = solveEqualizer(channel, mainTapIndex - 1);
+        return encode(solveEqualizer(channel, mainTapIndex - 1), mainTapIndex, amplitude, normalization);
+    }
+
+    /**
+     * Creates pre-eq string for a channel given by its frequency response H(f), main tap 8, amplitude 2047, main-tap normalization. The
+     * symbol-spaced channel samples are c[n] = integral of P(f) * H(f) * e^(j 2 pi f n) df, with P the raised cosine spectrum (roll-off
+     * 0.25) and f in units of the symbol rate (|f| up to 0.625). For H(f) = 1 + r e^(-j 2 pi f tau) this is the same channel as
+     * {@link #singleEcho(double, double, double)}.
+     * @param channelResponse {@link DoubleFunction} giving H(f) for the normalized frequency f (cycles per symbol, 0 = channel center)
+     * @return {@link String} 200 hex chars pre-eq string
+     */
+    public static String fromChannelResponse(final DoubleFunction<Complex> channelResponse) {
+        int channelLength = CHANNEL_END - CHANNEL_START;
+        Complex[] channel = new Complex[channelLength];
+        double fMax = (1d + ROLL_OFF) / 2d;
+        double df = 2d * fMax / FREQUENCY_STEPS;
+        for (int i = 0; i < channelLength; i++) {
+            int n = CHANNEL_START + i;
+            double re = 0d;
+            double im = 0d;
+            for (int k = 0; k <= FREQUENCY_STEPS; k++) {
+                double f = -fMax + k * df;
+                double weight = (k == 0 || k == FREQUENCY_STEPS) ? 0.5d : 1d;
+                Complex value = channelResponse.apply(f).multiply(raisedCosineSpectrum(f))
+                        .multiply(new Complex(Math.cos(2 * Math.PI * f * n), Math.sin(2 * Math.PI * f * n)));
+                re += weight * value.getReal();
+                im += weight * value.getImaginary();
+            }
+            channel[i] = new Complex(re * df, im * df);
+        }
+
+        return encode(solveEqualizer(channel, 7), 8, 2047, Normalization.MAIN_TAP);
+    }
+
+    /**
+     * Raised cosine spectrum (frequency in units of the symbol rate), 1 in the flat band, cosine roll-off, 0 beyond (1 + roll-off) / 2.
+     */
+    static double raisedCosineSpectrum(final double f) {
+        double af = Math.abs(f);
+        double flat = (1d - ROLL_OFF) / 2d;
+        if (af <= flat) return 1d;
+        if (af >= (1d + ROLL_OFF) / 2d) return 0d;
+        return 0.5d * (1d + Math.cos(Math.PI / ROLL_OFF * (af - flat)));
+    }
+
+    /**
+     * Scales the equalizer taps to the CM amplitude and encodes them as a pre-eq string (4-nibble 2's complement).
+     */
+    private static String encode(
+            final Complex[] taps,
+            final int mainTapIndex,
+            final int amplitude,
+            final Normalization normalization) {
+
         Complex mainTap = taps[mainTapIndex - 1];
         Complex norm;
         if (normalization == Normalization.TOTAL_ENERGY) {
