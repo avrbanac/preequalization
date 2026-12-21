@@ -7,6 +7,22 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
 ## Unreleased / TODO
 - correlation algorithm (convolution of IFFT with in channel frequency response)
 
+## v0.6.1 @avrbanac - amplitude and encoding coverage
+
+### Added
+- `EchoChannelGenerator.Encoding` (test scope): `FOUR_NIBBLE` (default) or `THREE_NIBBLE` (lower 12 bits, leading nibble 0, amplitudes
+  up to 2047, CM-GL-PNMP-V03 6.2.2); amplitude / normalization / encoding overloads of `singleEcho` and `fromChannelResponse`
+
+### Tested
+- `testAmplitudeInvariance` (`TestChannel` in `TestBook`): 5 channels (echoes at 1.5 / 3.3 / 5.7 T, tilt + echo, linear group delay)
+  generated at amplitudes 511 / 1023 / 2047 / 32767, main-tap and total-energy normalization, 4- and 3-nibble encoding (70 strings).
+  Every ratio metric (MTC, MTR, NMTER, PreMTTER, PostMTTER, PPESR, PPTSR, micro-reflection level, echo delay, amplitude and group
+  delay slope / ripple / mean) must match the 32767 4-nibble reference; tolerances are the measured worst case at 511 plus margin.
+  Metrics based on energies below the quantization floor (~-48 dB for a 511 CM) are skipped: pre-main metrics need a reference
+  PreMTTER >= -40 dB, the micro-reflection level >= -30 dBc. MTNA must equal the amplitude, and with total-energy normalization TTE
+  must equal amplitude^2 within the exact rounding bound (sum of |v| + 0.25 over all coefficient values)
+- 3-nibble strings decode to exactly the same coefficients as their 4-nibble twins
+
 ## v0.6.0 @avrbanac - DOCSIS PHY micro-reflection bounds
 
 ### Added

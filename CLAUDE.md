@@ -95,6 +95,7 @@ All lib tests live in `PreEqDataTest` and are **data-driven from `TestBook`**. `
 - `TestParabolicInterpolation`: three evenly spaced points → expected x of `MathUtility.parabolicPeak` (CableLabs example 9.8125).
 - `TestPreEqDecoding`, `TestPreEqError`: 3/4-nibble decoding cases and invalid strings → expected `ErrorClass`.
 - `TestEcho`: ground-truth echoes for `EchoChannelGenerator` (MR level / severity, echo delay, sub-symbol echoes).
+- `TestChannel`: channels (H(f)) for `testAmplitudeInvariance` — ratio metrics must not depend on amplitude class (511…32767), normalization or 3/4-nibble encoding (`EchoChannelGenerator.Encoding`); metrics below the ~−48 dB quantization floor of a 511 CM are skipped.
 
 To add coverage, add a new entry to `TestBook` instead of writing a new test method.
 

@@ -41,6 +41,20 @@ public final class EchoChannelGenerator {
     private EchoChannelGenerator() { }
 
     /**
+     * How each 16-bit coefficient value is written (CM-GL-PNMP-V03 6.2.1 / 6.2.2).
+     */
+    public enum Encoding {
+        /**
+         * 4-nibble 2's complement over the whole 16 bits (the format the specification assumes).
+         */
+        FOUR_NIBBLE,
+        /**
+         * 3-nibble 2's complement in the lower 12 bits, leading nibble always 0 (used by many CMs); amplitudes up to 2047 only.
+         */
+        THREE_NIBBLE
+    }
+
+    /**
      * How the equalizer coefficients are scaled to the integer amplitude of the CM.
      */
     public enum Normalization {
@@ -90,6 +104,30 @@ public final class EchoChannelGenerator {
     }
 
     /**
+     * Creates pre-eq string for a channel with a single echo, main tap 8, with the given CM amplitude, normalization and encoding.
+     * @param echoDelay double echo delay in symbol periods (T)
+     * @param echoLevelDb double echo level relative to main signal in dB (e.g. -20)
+     * @param echoPhase double echo phase in radians
+     * @param amplitude int nominal amplitude of the CM (e.g. 511, 1023, 2047, 32767)
+     * @param normalization {@link Normalization} how the coefficients are scaled to the amplitude
+     * @param encoding {@link Encoding} 4-nibble or 3-nibble coefficient format
+     * @return {@link String} 200 hex chars pre-eq string
+     */
+    public static String singleEcho(
+            final double echoDelay,
+            final double echoLevelDb,
+            final double echoPhase,
+            final int amplitude,
+            final Normalization normalization,
+            final Encoding encoding) {
+
+        Complex echo = ComplexUtils.polar2Complex(Math.pow(10, echoLevelDb / 20), echoPhase);
+        return fromChannelResponse(f -> new Complex(1d).add(echo.multiply(
+                new Complex(Math.cos(-2 * Math.PI * f * echoDelay), Math.sin(-2 * Math.PI * f * echoDelay)))),
+                amplitude, normalization, encoding);
+    }
+
+    /**
      * Creates pre-eq string for a channel with a single echo and the given coefficient normalization.
      * @param echoDelay double echo delay in symbol periods (T)
      * @param echoLevelDb double echo level relative to main signal in dB (e.g. -20)
@@ -115,7 +153,7 @@ public final class EchoChannelGenerator {
             channel[i] = new Complex(raisedCosine(n)).add(echo.multiply(raisedCosine(n - echoDelay)));
         }
 
-        return encode(solveEqualizer(channel, mainTapIndex - 1), mainTapIndex, amplitude, normalization);
+        return encode(solveEqualizer(channel, mainTapIndex - 1), mainTapIndex, amplitude, normalization, Encoding.FOUR_NIBBLE);
     }
 
     /**
@@ -127,6 +165,24 @@ public final class EchoChannelGenerator {
      * @return {@link String} 200 hex chars pre-eq string
      */
     public static String fromChannelResponse(final DoubleFunction<Complex> channelResponse) {
+        return fromChannelResponse(channelResponse, 2047, Normalization.MAIN_TAP, Encoding.FOUR_NIBBLE);
+    }
+
+    /**
+     * Creates pre-eq string for a channel given by its frequency response H(f), main tap 8, with the given CM amplitude, normalization
+     * and encoding.
+     * @param channelResponse {@link DoubleFunction} giving H(f) for the normalized frequency f (cycles per symbol, 0 = channel center)
+     * @param amplitude int nominal amplitude of the CM (e.g. 511, 1023, 2047, 32767)
+     * @param normalization {@link Normalization} how the coefficients are scaled to the amplitude
+     * @param encoding {@link Encoding} 4-nibble or 3-nibble coefficient format (3-nibble only up to amplitude 2047)
+     * @return {@link String} 200 hex chars pre-eq string
+     */
+    public static String fromChannelResponse(
+            final DoubleFunction<Complex> channelResponse,
+            final int amplitude,
+            final Normalization normalization,
+            final Encoding encoding) {
+
         int channelLength = CHANNEL_END - CHANNEL_START;
         Complex[] channel = new Complex[channelLength];
         double fMax = (1d + ROLL_OFF) / 2d;
@@ -146,7 +202,7 @@ public final class EchoChannelGenerator {
             channel[i] = new Complex(re * df, im * df);
         }
 
-        return encode(solveEqualizer(channel, 7), 8, 2047, Normalization.MAIN_TAP);
+        return encode(solveEqualizer(channel, 7), 8, amplitude, normalization, encoding);
     }
 
     /**
@@ -161,13 +217,19 @@ public final class EchoChannelGenerator {
     }
 
     /**
-     * Scales the equalizer taps to the CM amplitude and encodes them as a pre-eq string (4-nibble 2's complement).
+     * Scales the equalizer taps to the CM amplitude and encodes them as a pre-eq string (4-nibble or 3-nibble 2's complement).
      */
     private static String encode(
             final Complex[] taps,
             final int mainTapIndex,
             final int amplitude,
-            final Normalization normalization) {
+            final Normalization normalization,
+            final Encoding encoding) {
+
+        if (encoding == Encoding.THREE_NIBBLE && amplitude > 2047) {
+            throw new IllegalArgumentException("3-nibble encoding holds values up to 2047 only, amplitude " + amplitude);
+        }
+        int valueMask = encoding == Encoding.THREE_NIBBLE ? 0x0fff : 0xffff;
 
         Complex mainTap = taps[mainTapIndex - 1];
         Complex norm;
@@ -185,8 +247,8 @@ public final class EchoChannelGenerator {
         StringBuilder sb = new StringBuilder(String.format("%02x01%02x00", mainTapIndex, TAP_COUNT));
         for (Complex tap : taps) {
             Complex scaled = tap.multiply(norm);
-            sb.append(String.format("%04x", Math.round(scaled.getReal()) & 0xffff));
-            sb.append(String.format("%04x", Math.round(scaled.getImaginary()) & 0xffff));
+            sb.append(String.format("%04x", Math.round(scaled.getReal()) & valueMask));
+            sb.append(String.format("%04x", Math.round(scaled.getImaginary()) & valueMask));
         }
 
         return sb.toString();
