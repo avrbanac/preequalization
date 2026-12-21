@@ -28,7 +28,7 @@ cd app && mvn clean javafx:run    # run the JavaFX test app (lib must be install
 - The version is hardcoded in **four places** and must be bumped together: root `pom.xml`, `lib/pom.xml` (parent), `app/pom.xml` (parent **and** the `lib` dependency version). `${revision}` was removed in v0.3.1 because it caused build problems.
 - The app's version label comes from `app/src/main/resources/app.properties`, filtered by Maven (`${project.version}`); never hardcode it.
 - Every change gets an entry in `CHANGELOG.md` (Keep a Changelog style; sections Added / Fixed / Removed / Tested). The entry goes under a new `## vX.Y.Z @avrbanac` header, and lib and app share one changelog.
-- The open roadmap item is in `## Unreleased / TODO`: the correlation algorithm (convolution of IFFT with ICFR). `CorrelationBond` exists for it but is not used yet.
+- `## Unreleased / TODO` in the CHANGELOG holds planned work (the correlation algorithm was implemented in v0.7.0).
 
 ## Architecture
 
@@ -50,7 +50,8 @@ lib/  hr.avrbanac.docsis.lib
 │   ├── MicroReflectionSeverity(+Threshold)  GOOD/MARGINAL/BAD × LOW/MEDIUM(CableLabs)/HIGH
 │   ├── MicroReflectionBound DOCSIS PHY Table 5-2 echo limits by delay (-10/-20/-30 dBc at ≤0.5/≤1.0/>1.0 µs)
 │   ├── PreEqFFTInputFormat FIRST_TAP_FIRST_POINT (default) / MAIN_TAP_MIDDLE (PNMP 6.5.2); same magnitude, output half-swapped
-│   └── CorrelationBond     placeholder for future correlation work
+│   ├── PreEqCorrelation    CM signature matching (PNMP 6.7.6.2 FD division): compare, matchMatrix, groups; CorrelationResult
+│   └── CorrelationBond     NONE / WEAK (≥18 dB) / STRONG (≥25 dB) match
 └── util/
     ├── MathUtility         parabolicPeak (PNMP 6.6.4, evenly spaced points only), bandLimitedValue / sinc, FFT size, TDR speed factor
     └── ParsingUtility      hex<->bytes, input validation, metrics pretty-print
@@ -95,6 +96,7 @@ All lib tests live in `PreEqDataTest` and are **data-driven from `TestBook`**. `
 - `TestParabolicInterpolation`: three evenly spaced points → expected x of `MathUtility.parabolicPeak` (CableLabs example 9.8125).
 - `TestPreEqDecoding`, `TestPreEqError`: 3/4-nibble decoding cases and invalid strings → expected `ErrorClass`.
 - `TestEcho`: ground-truth echoes for `EchoChannelGenerator` (MR level / severity, echo delay, sub-symbol echoes).
+- `TestCorrelation` + grouping CMs: CM response matching (closed form 10·log((1−|a|²)/|b−a|²) for the same echo delay; in-home echoes with close-in zeroing).
 - `TestChannel`: channels (H(f)) for `testAmplitudeInvariance` — ratio metrics must not depend on amplitude class (511…32767), normalization or 3/4-nibble encoding (`EchoChannelGenerator.Encoding`); metrics below the ~−48 dB quantization floor of a 511 CM are skipped.
 
 To add coverage, add a new entry to `TestBook` instead of writing a new test method.

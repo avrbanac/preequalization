@@ -5,7 +5,28 @@ All notable changes to 'Pre-equalization project' will be documented in this fil
 Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principles.
 
 ## Unreleased / TODO
-- correlation algorithm (convolution of IFFT with in channel frequency response)
+- nothing planned
+
+## v0.7.0 @avrbanac - CM response matching (correlation)
+
+### Added
+- `PreEqCorrelation`: signature matching of CMs, CableLabs CM-GL-PNMP-V03 6.7.5 / 6.7.6 - frequency domain division method: taps
+  zero-padded to 32 with the main tap at index 0, response of CM A divided by CM B, 32-point inverse FFT; the match is the main tap to
+  other tap energy ratio (dB) of the quotient, limited to +-100 dB. Optional zeroing of close-in taps (+-n around the main tap) so a
+  CM with an additional in-home echo still matches the CMs that share its hardline echo. Amplitude, normalization, encoding and main
+  tap position do not matter
+- `CorrelationResult` (match dB + `CorrelationBond`): STRONG >= 25 dB (6.7.6.2), WEAK >= 18 dB (Table 21 "good match"), thresholds
+  adjustable (`DEFAULT_WEAK_THRESHOLD_DB`, `DEFAULT_STRONG_THRESHOLD_DB`)
+- `PreEqCorrelation.matchMatrix(...)`: symmetric match matrix (pairs forced to agree, 6.7.6.1 step 5) and `groups(...)`: CMs without a
+  serious echo (MTR >= 25 dB) left out (step 3), then groups formed in list order, each CM removed from the pool once grouped (step 6)
+- `testCorrelation` (`TestCorrelation` in `TestBook`): identity, quantization (511 3-nibble vs 32767), main tap 6 vs 8, five closed-form
+  cases (same echo delay, echoes a / b: match = 10 log((1 - |a|^2) / |b - a|^2), within 0.2 dB, measured within 0.1 dB), different
+  delays, in-home echo with / without close-in zeroing plus a control
+- `testCorrelationGroups`: 7 CMs (shared plant echoes, 511 / 1023 / 3-nibble variants, plant + in-home echo, a clean CM, an own echo):
+  groups {X}, {Y}, {own echo}, clean CM left out; matrix symmetric
+
+### Changed
+- `CorrelationBond` (was a placeholder): Javadoc defines NONE / WEAK / STRONG by the match thresholds
 
 ## v0.6.1 @avrbanac - amplitude and encoding coverage
 
