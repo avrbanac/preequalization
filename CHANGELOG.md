@@ -14,6 +14,16 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   -20 dBc up to 1.0 us, -30 dBc beyond). The limit depends on the echo delay in time, so the same tap is a different bound per channel
   width (2 T = 391 ns at 6.4 MHz but 781 ns at 3.2 MHz)
 - `Signature.getPhyBound()` / `isWithinPhyBound()`: the bound for the echo delay and whether the echo level stays within it
+- `PreEqResponseSummary` / `PreEqAnalysis.getResponseSummary(ChannelWidth)`: amplitude and group delay of the equalizer response as
+  mean, slope and ripple (peak-to-peak, RMS) - the DOCSIS 3.1 pre-equalization summary values (CM-GL-PNM-3.1-V02 6.2.2) applied to
+  the 24-tap equalizer. Group delay = -d(phase) / (2 pi df) with the main tap at t = 0 (pure main tap = 0 ns); ripple = deviation from
+  the least-squares slope; flat band only (|f| <= 0.375 Rs). Group delay distortion (CM-GL-PNMP-V03 6.3.12) shows as a group delay
+  slope; the equalizer values are the inverse of the channel (opposite sign)
+- `EchoChannelGenerator.fromChannelResponse(H(f))` (test scope): channel from a frequency response (raised cosine spectrum x H(f));
+  reproduces the time-domain single-echo strings exactly
+- `testResponseSummary` (`TestResponseSummary` in `TestBook`): closed-form ground truth in both channel widths - echo ripples
+  (group delay p-p = 2 tau r / (1 - r^2), amplitude p-p = 20 log((1 + r) / (1 - r)), within 10 %), amplitude tilt and linear group
+  delay slopes (within 2 %), group delay mean of a pure dispersion channel (within 1 ns)
 - `testMicroReflectionBoundLookup`, `testPhyBound` (`TestPhyBound` in `TestBook`): 28 generated echoes in both channel widths, half
   within and half above their bound
 

@@ -5,6 +5,7 @@ import hr.avrbanac.docsis.lib.analysis.EchoEstimate;
 import hr.avrbanac.docsis.lib.analysis.MicroReflectionBound;
 import hr.avrbanac.docsis.lib.analysis.PreEqAnalysis;
 import hr.avrbanac.docsis.lib.analysis.PreEqFFTInputFormat;
+import hr.avrbanac.docsis.lib.analysis.PreEqResponseSummary;
 import hr.avrbanac.docsis.lib.analysis.Signature;
 import hr.avrbanac.docsis.lib.analysis.TdrMethod;
 import hr.avrbanac.docsis.lib.struct.Coefficient;
@@ -108,6 +109,19 @@ class PreEqDataTest {
                 double expected = symRate / testEcho.getDelay();
                 Assertions.assertEquals(expected, period, 0.01d * expected, testEcho + " " + channelWidth + " peaks " + peaks);
             }
+        });
+    }
+
+    /**
+     * Ground-truth test of the equalizer response summary (amplitude and group delay mean / slope / ripple): generated channels with a
+     * single echo, an amplitude tilt, a linear group delay, or no impairment, in both channel widths; expected values in closed form.
+     */
+    @Test
+    void testResponseSummary() {
+        TestBook.getResponseSummaries().forEach(test -> {
+            PreEqResponseSummary summary = new PreEqAnalysis(new DefaultPreEqData(test.getPreEqString()))
+                    .getResponseSummary(test.getChannelWidth());
+            Assertions.assertEquals(test.getExpected(), test.valueOf(summary), test.getTolerance(), test + " " + summary);
         });
     }
 

@@ -44,6 +44,7 @@ lib/  hr.avrbanac.docsis.lib
 │   ├── PreEqAnalysis       FFT -> ICFR (lazy + cached), echo estimate / TDR, Signature factory
 │   ├── TdrMethod           BAND_LIMITED (default, sinc interpolation of complex taps) / CABLELABS_PARABOLIC (PNMP 6.6.4)
 │   ├── EchoEstimate        echo delay in T + resolved flag; -> ns / meters for a ChannelWidth
+│   ├── PreEqResponseSummary amplitude + group delay mean / slope / ripple of the equalizer response (DOCSIS 3.1 summary values)
 │   ├── Signature           micro-reflection level (ICFR ripple, PNMP App. IV), severity, delay (from EchoEstimate)
 │   ├── ChannelWidth        CW_US_3_2 / CW_US_6_4 (symbol rate, period, max delay), VoP=0.87, c
 │   ├── MicroReflectionSeverity(+Threshold)  GOOD/MARGINAL/BAD × LOW/MEDIUM(CableLabs)/HIGH
@@ -80,6 +81,7 @@ Energy values are `long`: MTE, MTNA, MTNE, preMTE, postMTE, TTE. Ratio values ar
 - **Echo delay / TDR** (v0.5.0): delays are in symbol periods T inside `EchoEstimate`; distance = delay × c × 0.87 / symRate / 2 (round trip, PNMP 6.6.2). Echoes estimated below 0.9 T are `resolved = false` with a nominal 1 T delay; show them as an upper bound. Measured accuracy of `BAND_LIMITED` (ground-truth tests): ≤ 0.12 T for 0.9–1.5 T, ≤ 0.08 T beyond. Never interpolate unevenly spaced points with `parabolicPeak` (that was the pre-0.5.0 TDR bug).
 - **ICFR frequency axis**: T-spaced taps span one **symbol rate** (±2.56 MHz in a 6.4 MHz channel), not the channel width; point k is at (k − N/2)·Rs/N (`getInChannelFrequencyResponseFrequencies`). An echo of τ T gives a ripple period of Rs/τ.
 - **Near vs far echoes** are defined by delay in time, not tap count: `MicroReflectionBound` (PHY Table 5-2). One T is 195 ns at 6.4 MHz but 391 ns at 3.2 MHz. The `nearPostMainTapCount` parameter of `getEchoEstimate` / `getTDR` only matters with `onlyFarReflections = true`; everything else passes 0.
+- **Response summary** (`getResponseSummary`): computed with the main tap at t = 0 (group delay relative to the main path), flat band only (|f| ≤ 0.375 Rs). Values describe the *equalizer*; the channel is the inverse (slopes have the opposite sign). `EchoChannelGenerator.fromChannelResponse(H(f))` builds ground-truth strings for any channel response.
 - `Signature` delay comes from `getEchoEstimate(0, false)`; the micro-reflection level comes from the peak-to-peak ripple of a zero-padded **256-point** ICFR (`getInChannelFrequencyResponseMagnitude(256)`). The default 32-point ICFR (app chart, `TestBook` arrays) undersamples the ripple of echoes beyond a few T, so never derive levels from it.
 - The code style keeps `final` on all parameters and locals where possible. Constructor parameters go one per line. Every public method and class gets full Javadoc; use `{@inheritDoc}` on impls. Javadoc lint is clean again since v0.5.1 (see Build & run); keep it that way.
 - Line width is about 140 characters.

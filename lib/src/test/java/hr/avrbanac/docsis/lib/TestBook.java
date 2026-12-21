@@ -2,6 +2,7 @@ package hr.avrbanac.docsis.lib;
 
 import hr.avrbanac.docsis.lib.analysis.ChannelWidth;
 import hr.avrbanac.docsis.lib.analysis.MicroReflectionBound;
+import hr.avrbanac.docsis.lib.analysis.PreEqResponseSummary;
 import hr.avrbanac.docsis.lib.struct.DefaultCoefficient;
 import org.apache.commons.math3.complex.Complex;
 
@@ -25,6 +26,7 @@ public class TestBook {
     private static final List<String> fftLayoutStrings = new ArrayList<>();
     private static final List<TestMtna> mtnaTests = new ArrayList<>();
     private static final List<TestPhyBound> phyBounds = new ArrayList<>();
+    private static final List<TestResponseSummary> responseSummaries = new ArrayList<>();
 
     static {
         //****************************
@@ -219,6 +221,53 @@ public class TestBook {
             }
         }
 
+        //*****************************************************************************************************************
+        // ALL EQUALIZER RESPONSE SUMMARY TESTS (DOCSIS 3.1 summary values: amplitude / group delay mean, slope, ripple).
+        // Ground truth in closed form; the equalizer is the inverse of the channel, so slopes have the opposite sign.
+        //*****************************************************************************************************************
+        for (ChannelWidth cw : ChannelWidth.values()) {
+            double symRate = cw.getSymRate();
+            double symbolNs = 1000d / symRate;
+            // single echo r at tau: group delay ripple p-p = 2 tau r / (1 - r^2), amplitude ripple p-p = 20 log((1 + r) / (1 - r)).
+            // 10 % tolerance: the ripple is measured after removing the fitted slope, which also takes some ripple over a partial
+            // period (measured: up to ~7 %)
+            for (double delay : new double[]{2d, 3.3d, 5.7d}) {
+                for (double level : new double[]{-15d, -20d, -30d}) {
+                    double r = Math.pow(10d, level / 20d);
+                    String echo = EchoChannelGenerator.singleEcho(delay, level, 0.7d);
+                    String name = "echo " + delay + " T " + level + " dB";
+                    double gdRipple = 2d * delay * r / (1d - r * r) * symbolNs;
+                    double ampRipple = 20d * Math.log10((1d + r) / (1d - r));
+                    responseSummaries.add(new TestResponseSummary(name, echo, cw, "group delay ripple p-p",
+                            PreEqResponseSummary::getGroupDelayRipplePeakToPeak, gdRipple, 0.1d * gdRipple));
+                    responseSummaries.add(new TestResponseSummary(name, echo, cw, "amplitude ripple p-p",
+                            PreEqResponseSummary::getAmplitudeRipplePeakToPeak, ampRipple, 0.1d * ampRipple));
+                }
+            }
+            // amplitude tilt of the channel: s dB per symbol rate -> equalizer slope -s / Rs dB/MHz (2 %), ripple ~0
+            for (double tilt : new double[]{2d, 5d}) {
+                String tilted = EchoChannelGenerator.fromChannelResponse(f -> new Complex(Math.pow(10d, tilt * f / 20d)));
+                String name = "amplitude tilt " + tilt + " dB per Rs";
+                double slope = -tilt / symRate;
+                responseSummaries.add(new TestResponseSummary(name, tilted, cw, "amplitude slope",
+                        PreEqResponseSummary::getAmplitudeSlope, slope, 0.02d * Math.abs(slope)));
+                responseSummaries.add(new TestResponseSummary(name, tilted, cw, "amplitude ripple p-p",
+                        PreEqResponseSummary::getAmplitudeRipplePeakToPeak, 0d, 0.1d));
+            }
+            // linear group delay of the channel (quadratic phase): tau(f) = D f, D in T per symbol rate -> equalizer slope
+            // -D * T / Rs ns/MHz (2 %), mean 0 (main tap reference, within 1 ns)
+            for (double dispersion : new double[]{1d, 2d}) {
+                String dispersive = EchoChannelGenerator.fromChannelResponse(
+                        f -> new Complex(Math.cos(-Math.PI * dispersion * f * f), Math.sin(-Math.PI * dispersion * f * f)));
+                String name = "group delay slope " + dispersion + " T per Rs";
+                double slope = -dispersion * symbolNs / symRate;
+                responseSummaries.add(new TestResponseSummary(name, dispersive, cw, "group delay slope",
+                        PreEqResponseSummary::getGroupDelaySlope, slope, 0.02d * Math.abs(slope)));
+                responseSummaries.add(new TestResponseSummary(name, dispersive, cw, "group delay mean",
+                        PreEqResponseSummary::getGroupDelayMean, 0d, 1d));
+            }
+        }
+
         // echoes too close to the main tap to be located from T-spaced taps (must be reported as not resolved)
         double[] subSymbolDelays = {0.3d, 0.5d};
         for (double delay : subSymbolDelays) {
@@ -275,6 +324,14 @@ public class TestBook {
      */
     public static List<TestEcho> getEchoes() {
         return echoes;
+    }
+
+    /**
+     * Returns statically defined equalizer response summary test data.
+     * @return {@link List} of {@link TestResponseSummary} data
+     */
+    public static List<TestResponseSummary> getResponseSummaries() {
+        return responseSummaries;
     }
 
     /**
