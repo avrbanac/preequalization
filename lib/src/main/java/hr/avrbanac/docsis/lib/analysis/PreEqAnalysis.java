@@ -191,6 +191,45 @@ public class PreEqAnalysis {
     }
 
     /**
+     * Returns the frequency (MHz, offset from the channel center) of every point of {@link #getInChannelFrequencyResponseMagnitude()},
+     * in the same order.
+     * @param channelWidth {@link ChannelWidth} providing the symbol rate
+     * @return array of frequencies in MHz
+     * @see #getInChannelFrequencyResponseFrequencies(ChannelWidth, int)
+     */
+    public double[] getInChannelFrequencyResponseFrequencies(final ChannelWidth channelWidth) {
+        return getInChannelFrequencyResponseFrequencies(channelWidth, fftSize);
+    }
+
+    /**
+     * Returns the frequency (MHz, offset from the channel center) of every point of an ICFR of the given size, in the same order as
+     * {@link #getInChannelFrequencyResponseMagnitude(int)}.
+     * <p>
+     * The taps are spaced one symbol period T apart, so their spectrum repeats every 1/T: the FFT covers exactly one <strong>symbol
+     * rate</strong> Rs (e.g. 5.12 MHz in a 6.4 MHz channel; the rest of the channel width is the roll-off, which T-spaced taps cannot
+     * represent separately). After the output rotation the channel center is at index points / 2, so point k is at (k - points / 2) *
+     * Rs / points, from -Rs / 2 up to Rs / 2 - Rs / points. An echo of delay tau (in T) therefore shows a ripple with a period of
+     * Rs / tau MHz. Near the band edges (|f| &gt; (1 - roll-off) / 2 * Rs, roll-off 0.25) the ripple of an echo with a fractional delay is
+     * slightly distorted (~2 % in period), because sampling once per symbol aliases the roll-off of the pulse.
+     * </p>
+     * @param channelWidth {@link ChannelWidth} providing the symbol rate
+     * @param points int number of ICFR points (FFT size)
+     * @return array of frequencies in MHz
+     */
+    public double[] getInChannelFrequencyResponseFrequencies(
+            final ChannelWidth channelWidth,
+            final int points) {
+
+        double symRate = channelWidth.getSymRate();
+        double[] frequencies = new double[points];
+        for (int k = 0; k < points; k++) {
+            frequencies[k] = (k - points / 2) * symRate / points;
+        }
+
+        return frequencies;
+    }
+
+    /**
      * Returns the distance in meters between the two reflection points of the dominant echo, using the default {@link TdrMethod}.
      * @param channelWidth {@link ChannelWidth} carrying the symbol rate
      * @param nearPostMainTapCount int count of the post-main taps considered near reflections

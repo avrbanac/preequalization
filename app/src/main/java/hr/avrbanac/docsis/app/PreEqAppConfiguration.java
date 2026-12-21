@@ -13,6 +13,8 @@ public class PreEqAppConfiguration {
     public static final String ICON_32_FILE = "/icons/Taps32.png";
     public static final String ICON_64_FILE = "/icons/Taps64.png";
     public static final String APP_CSS_FILE = "preEqualization.css";
+    public static final String APP_PROPERTIES_FILE = "/app.properties";
+    public static final String APP_VERSION_KEY = "app.version";
 
     /**
      * No need for instance to this class.

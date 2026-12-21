@@ -23,7 +23,10 @@ import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
 import org.apache.commons.math3.util.Precision;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
+import java.util.Properties;
 
 /**
  * Main (the only) java FX controller addressed by java FXML; used for test application.
@@ -47,8 +50,35 @@ public class PreEqualizationController {
     private ICFRLineChart icfrLineChart;
     @FXML
     private Label signature;
+    @FXML
+    private Label versionLabel;
 
     private ChannelWidth channelWidth = ChannelWidth.CW_US_6_4;
+
+    /**
+     * Called by the FXML loader after the fields are injected: shows the application version from {@code app.properties}, which Maven
+     * fills with the project version at build time (see app/pom.xml), so the label can no longer go stale.
+     */
+    @FXML
+    public void initialize() {
+        versionLabel.setText("Current version: v" + readVersion());
+    }
+
+    /**
+     * Reads the application version from the filtered {@code app.properties} resource.
+     * @return {@link String} version, or "unknown" if the resource is missing or was not filtered (e.g. built without Maven)
+     */
+    private static String readVersion() {
+        try (InputStream in = PreEqualizationController.class.getResourceAsStream(PreEqAppConfiguration.APP_PROPERTIES_FILE)) {
+            if (in == null) return "unknown";
+            Properties properties = new Properties();
+            properties.load(in);
+            String version = properties.getProperty(PreEqAppConfiguration.APP_VERSION_KEY, "unknown");
+            return version.startsWith("${") ? "unknown" : version;
+        } catch (IOException e) {
+            return "unknown";
+        }
+    }
 
     /**
      * Plotting for this app happens only after pre-eq string has been provided. That is why it is safe to apply lookup inline styling to
@@ -62,12 +92,14 @@ public class PreEqualizationController {
         PreEqData preEqData;
         EchoEstimate echo;
         double[] icfrMagnitude;
+        double[] icfrFrequencies;
         Signature preEqSignature;
         try {
             preEqData = new DefaultPreEqData(inputString);
             PreEqAnalysis preEqAnalysis = new PreEqAnalysis(preEqData);
             echo = preEqAnalysis.getEchoEstimate(2, false);
             icfrMagnitude = preEqAnalysis.getInChannelFrequencyResponseMagnitude();
+            icfrFrequencies = preEqAnalysis.getInChannelFrequencyResponseFrequencies(channelWidth);
             preEqSignature = preEqAnalysis.getSignature(channelWidth);
         } catch (PreEqException e) {
             showError(e.getMessage());
@@ -78,7 +110,7 @@ public class PreEqualizationController {
         addMetricsToVBoxes(preEqData, echo);
 
         tapsBarChart.setBarChartData(preEqData);
-        icfrLineChart.setICFRData(icfrMagnitude, channelWidth.getValue());
+        icfrLineChart.setICFRData(icfrMagnitude, icfrFrequencies);
 
         addMRSeverity(preEqSignature);
     }

@@ -73,6 +73,44 @@ class PreEqDataTest {
     }
 
     /**
+     * Ground-truth test for the ICFR frequency axis: the taps are T-spaced, so the ICFR spans one symbol rate Rs, centered at 0, and an
+     * echo of delay tau (in T) must give ripple peaks exactly Rs / tau MHz apart (within 1 %). Only peaks inside the flat part of the band
+     * (|f| &lt;= (1 - roll-off) / 2 * Rs) are used: for fractional delays the sampled roll-off aliases and distorts the ripple near the
+     * band edges by ~2 %. Peaks are refined with {@link MathUtility#parabolicPeak} (evenly spaced points). Checked for both channel
+     * widths on the 256-point ICFR of every -15 dB ground-truth echo of at least 3 T.
+     */
+    @Test
+    void testIcfrFrequencies() {
+        List<TestEcho> allEchoes = new ArrayList<>(TestBook.getEchoes());
+        allEchoes.addAll(TestBook.getLongEchoes());
+        allEchoes.stream().filter(e -> e.getDelay() >= 3d && e.getLevelDb() == -15d).forEach(testEcho -> {
+            PreEqAnalysis pea = new PreEqAnalysis(new DefaultPreEqData(testEcho.toPreEqString()));
+            double[] magnitude = pea.getInChannelFrequencyResponseMagnitude(256);
+            for (ChannelWidth channelWidth : ChannelWidth.values()) {
+                double symRate = channelWidth.getSymRate();
+                double[] frequencies = pea.getInChannelFrequencyResponseFrequencies(channelWidth, 256);
+                Assertions.assertEquals(-symRate / 2, frequencies[0], 1e-9, "first point");
+                Assertions.assertEquals(0d, frequencies[128], 1e-9, "channel center");
+                Assertions.assertEquals(symRate / 256, frequencies[1] - frequencies[0], 1e-9, "spacing");
+
+                double flatBandEdge = (1d - 0.25d) / 2d * symRate;
+                double spacing = frequencies[1] - frequencies[0];
+                List<Double> peaks = new ArrayList<>();
+                for (int k = 1; k < magnitude.length - 1; k++) {
+                    if (magnitude[k] > magnitude[k - 1] && magnitude[k] >= magnitude[k + 1] && Math.abs(frequencies[k]) <= flatBandEdge) {
+                        double refined = MathUtility.parabolicPeak(k, magnitude[k - 1], magnitude[k], magnitude[k + 1]);
+                        peaks.add(frequencies[0] + refined * spacing);
+                    }
+                }
+                Assertions.assertTrue(peaks.size() >= 2, testEcho + " needs at least two ripple peaks: " + peaks);
+                double period = (peaks.get(peaks.size() - 1) - peaks.get(0)) / (peaks.size() - 1);
+                double expected = symRate / testEcho.getDelay();
+                Assertions.assertEquals(expected, period, 0.01d * expected, testEcho + " " + channelWidth + " peaks " + peaks);
+            }
+        });
+    }
+
+    /**
      * Ground-truth test: MTNA (main tap nominal amplitude) must equal the CM amplitude the string was generated with, for main-tap and
      * total-energy normalization and echoes up to -10 dB; MTNE must be its square.
      */

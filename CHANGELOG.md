@@ -37,6 +37,13 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
   echo of -20 dB or stronger did that (21 of 56 generated cases wrong, e.g. 2047 -> 4095, 32767 -> 65535, which is impossible for
   16-bit coefficients); the real 511 test string was 0.01% from flipping to 1023. Now the class nearest to sqrt(TTE) on a log scale,
   limited to 511..32767 (CM-GL-PNMP-V03 Table 3, RFC 4546 16-bit range). Real test strings unchanged (2047, 511)
+- ICFR frequency axis was wrong: the app spread the 32 points evenly over -channel width / 2 .. +channel width / 2 (+-3.2 MHz for
+  6.4 MHz). T-spaced taps span one **symbol rate** (5.12 MHz, the rest of the channel width is roll-off) and point N / 2 is the
+  channel center, so the axis was ~29 % too wide and 0 MHz fell between points; a 2.4 T echo showed ripple peaks ~2.75 MHz apart
+  instead of 5.12 / 2.4 = 2.13 MHz. New `PreEqAnalysis.getInChannelFrequencyResponseFrequencies(ChannelWidth[, points])`
+- app: frequency chart showed tick labels only on the lower half (hand-written label hiding fought JavaFX's own); it is now a numeric
+  MHz axis (symmetric, 0.5 MHz ticks for 6.4 MHz / 0.25 MHz for 3.2 MHz, 0 always labelled)
+- app: version label was hardcoded as "v0.3.3"; it now comes from `app.properties`, filtered by Maven with the project version
 ### Changed
 - error code of `STRING_NOT_BYTE_REPRESENTATION` changed from 2000 to **1001**: it duplicated `COEFFICIENT_MISMATCH_BYTE_SIZE`
   (2000), so callers could not tell the two apart by `getErrorCode()`. Codes now group as 1xxx string input, 2xxx coefficient,
@@ -50,6 +57,8 @@ Updates should follow the [Keep a CHANGELOG](http://keepchangelog.com/) principl
 
 ### Tested
 - `testErrorCodesUnique`: every `ErrorClass` must have its own error code
+- `testIcfrFrequencies`: ICFR spans one symbol rate centered at 0; ripple period of generated echoes = Rs / tau within 1 % (flat band;
+  near the band edges the sampled roll-off aliases and shifts fractional-delay ripple by ~2 %)
 - `testMtna` (`TestMtna` in `TestBook`): 56 generated strings, amplitudes 511..32767, both CM normalizations, echoes -30..-10 dB
 - `testFftLayoutsEquivalent`: both FFT input layouts give identical ICFR magnitudes (main taps 6 / 8 / 13, default and 256 points)
 - `testRatioLimits` (`TestRatioLimit` in `TestBook`): dB ratio metrics stay finite for zero-energy edge cases

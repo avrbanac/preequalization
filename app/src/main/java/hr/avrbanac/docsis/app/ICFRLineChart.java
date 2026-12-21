@@ -5,6 +5,7 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.scene.chart.Axis;
 import javafx.scene.chart.LineChart;
+import javafx.scene.chart.NumberAxis;
 import javafx.scene.chart.XYChart;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Rectangle;
@@ -17,7 +18,7 @@ import java.util.ListIterator;
  * Extended version of the {@link LineChart} since there is a need for partial background color fill and line chart does not support that
  * feature.
  */
-public class ICFRLineChart extends LineChart<String, Double> {
+public class ICFRLineChart extends LineChart<Number, Double> {
     /**
      * This list of added rectangles is here to make sure all the additional rectangles added to chart are removed before adding new ones.
      * If app is reused (calculating/plotting multiple pre-eq strings), this mechanism makes sure there are no overlapping transparent
@@ -27,32 +28,43 @@ public class ICFRLineChart extends LineChart<String, Double> {
 
     /**
      * The only needed CTOR for the current implementation.
-     * @param xAxis {@link Axis} axis ({@link String} values)
+     * @param xAxis {@link Axis} axis (frequency in MHz, must be a {@link NumberAxis})
      * @param yAxis {@link Axis} axis ({@link Double} values)
      */
     public ICFRLineChart(
-            @NamedArg("xAxis") final Axis<String> xAxis,
+            @NamedArg("xAxis") final Axis<Number> xAxis,
             @NamedArg("yAxis") final Axis<Double> yAxis) {
 
         super(xAxis, yAxis);
     }
 
     /**
-     * Sets line chart data (for ICFR graph) with filled series.
-     * @param icfrPoints array of doubles with provided parsed pre-eq data after FFT analysis
-     * @param channelWidth float value for the channel width in MHz
+     * Sets line chart data (for ICFR graph) with filled series. Each point is plotted at its real frequency; the x axis is set to span
+     * the frequencies, rounded out to a multiple of the tick unit so that the channel center (0 MHz) always has a tick.
+     * @param icfrPoints array of ICFR magnitudes (dB)
+     * @param frequencies array of the matching frequencies (MHz, offset from the channel center), e.g. from
+     * {@link hr.avrbanac.docsis.lib.analysis.PreEqAnalysis#getInChannelFrequencyResponseFrequencies}
      */
     public void setICFRData(
             final double[] icfrPoints,
-            final float channelWidth) {
+            final double[] frequencies) {
 
-        float increment = channelWidth / (icfrPoints.length - 1);
-        ObservableList<XYChart.Series<String, Double>> lineData = FXCollections.observableArrayList();
-        XYChart.Series<String, Double> series = new XYChart.Series<>();
+        ObservableList<XYChart.Series<Number, Double>> lineData = FXCollections.observableArrayList();
+        XYChart.Series<Number, Double> series = new XYChart.Series<>();
         lineData.add(series);
         for (int i = 0; i < icfrPoints.length; i++) {
-            series.getData().add(new XYChart.Data<>(String.format("%.2f", -1f * channelWidth / 2 + increment * i), icfrPoints[i]));
+            series.getData().add(new XYChart.Data<>(frequencies[i], icfrPoints[i]));
         }
+
+        double halfSpan = Math.max(Math.abs(frequencies[0]), Math.abs(frequencies[frequencies.length - 1]));
+        // tick every ~1/10 of the span, rounded to a quarter MHz (0.5 MHz for 6.4 MHz channels, 0.25 MHz for 3.2 MHz)
+        double tickUnit = Math.max(0.25d, Math.round(halfSpan / 5d * 4d) / 4d);
+        double bound = Math.ceil(halfSpan / tickUnit) * tickUnit;
+        NumberAxis xAxis = (NumberAxis) getXAxis();
+        xAxis.setAutoRanging(false);
+        xAxis.setLowerBound(-bound);
+        xAxis.setUpperBound(bound);
+        xAxis.setTickUnit(tickUnit);
 
         setData(lineData);
     }
@@ -65,8 +77,8 @@ public class ICFRLineChart extends LineChart<String, Double> {
         super.layoutPlotChildren();
 
         if (getData().size() != 0) {
-            Series<String, Double> series = getData().get(0);
-            ObservableList<Data<String, Double>> listOfData = series.getData();
+            Series<Number, Double> series = getData().get(0);
+            ObservableList<Data<Number, Double>> listOfData = series.getData();
             double x0 = getXAxis().getDisplayPosition(listOfData.get(0).getXValue());
             double width = getXAxis().getDisplayPosition(listOfData.get(listOfData.size() - 1).getXValue()) - x0;
             double y4p = getYAxis().getDisplayPosition(4d);
@@ -100,11 +112,6 @@ public class ICFRLineChart extends LineChart<String, Double> {
                 rectangle.toBack();
                 addedRectangles.add(rectangle);
                 getPlotChildren().add(rectangle);
-            }
-            ObservableList<Axis.TickMark<String>> tickMarks = getXAxis().getTickMarks();
-            int size = tickMarks.size();
-            for (int i = 0; i < size; i++) {
-                tickMarks.get(i).setTextVisible((i < size / 2 && i % 2 == 0) || (i > size / 2 && i % 2 == 1));
             }
         }
     }

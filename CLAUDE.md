@@ -26,6 +26,7 @@ cd app && mvn clean javafx:run    # run the JavaFX test app (lib must be install
 ## Versioning & changelog
 
 - The version is hardcoded in **four places** and must be bumped together: root `pom.xml`, `lib/pom.xml` (parent), `app/pom.xml` (parent **and** the `lib` dependency version). `${revision}` was removed in v0.3.1 because it caused build problems.
+- The app's version label comes from `app/src/main/resources/app.properties`, filtered by Maven (`${project.version}`); never hardcode it.
 - Every change gets an entry in `CHANGELOG.md` (Keep a Changelog style; sections Added / Fixed / Removed / Tested). The entry goes under a new `## vX.Y.Z @avrbanac` header, and lib and app share one changelog.
 - The open roadmap item is in `## Unreleased / TODO`: the correlation algorithm (convolution of IFFT with ICFR). `CorrelationBond` exists for it but is not used yet.
 
@@ -56,7 +57,7 @@ app/  hr.avrbanac.docsis.app   (OpenJFX 17.0.21, FXML; 17 is the last line that 
 ├── PreEqualizationApplication  entry point; loads /views/preeq-view.fxml
 ├── PreEqualizationController   single controller; onCalculateClick() drives everything
 ├── TapBarChart                 StackedBarChart subclass patching JavaFX's broken "negative" CSS class
-├── ICFRLineChart               ICFR plot with MHz x-axis
+├── ICFRLineChart               ICFR plot, numeric MHz x-axis from getInChannelFrequencyResponseFrequencies (span = symbol rate)
 ├── TableCoefficient            table row POJO
 └── PreEqAppConfiguration       window size/title/resource paths (constants)
 ```
@@ -76,6 +77,7 @@ Energy values are `long`: MTE, MTNA, MTNE, preMTE, postMTE, TTE. Ratio values ar
 - `DefaultPreEqData` throws on division-by-zero cases (postMTE == 0). Main tap index must be 2..23 (`MAIN_TAP_INDEX_OUT_OF_RANGE`), because PPTSR and the pre/post metrics need taps on both sides. All non-`PreEqException` errors are wrapped into `PreEqException`.
 - The `PreEqException` constants are **shared singleton instances** with a fixed stack trace. Don't rely on their stack traces. Add new error types as an `ErrorClass` entry plus a static constant.
 - **Echo delay / TDR** (v0.5.0): delays are in symbol periods T inside `EchoEstimate`; distance = delay × c × 0.87 / symRate / 2 (round trip, PNMP 6.6.2). Echoes estimated below 0.9 T are `resolved = false` with a nominal 1 T delay; show them as an upper bound. Measured accuracy of `BAND_LIMITED` (ground-truth tests): ≤ 0.12 T for 0.9–1.5 T, ≤ 0.08 T beyond. Never interpolate unevenly spaced points with `parabolicPeak` (that was the pre-0.5.0 TDR bug).
+- **ICFR frequency axis**: T-spaced taps span one **symbol rate** (±2.56 MHz in a 6.4 MHz channel), not the channel width; point k is at (k − N/2)·Rs/N (`getInChannelFrequencyResponseFrequencies`). An echo of τ T gives a ripple period of Rs/τ.
 - `Signature` delay comes from `getEchoEstimate(0, false)`; the micro-reflection level comes from the peak-to-peak ripple of a zero-padded **256-point** ICFR (`getInChannelFrequencyResponseMagnitude(256)`). The default 32-point ICFR (app chart, `TestBook` arrays) undersamples the ripple of echoes beyond a few T, so never derive levels from it.
 - The code style keeps `final` on all parameters and locals where possible. Constructor parameters go one per line. Every public method and class gets full Javadoc; use `{@inheritDoc}` on impls. Javadoc lint is clean again since v0.5.1 (see Build & run); keep it that way.
 - Line width is about 140 characters.
